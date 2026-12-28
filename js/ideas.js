@@ -1,0 +1,59 @@
+// The "Idea" button. Not random: each idea follows the habits real songs follow,
+// and is meant as something to change, not something to keep.
+import { LANES, MOODS, TUNE_ROWS, rowFitsChord } from './theory.js';
+import { EMPTY, setAt, chordsOf, hits, pat } from './song.js';
+
+const rand = n => Math.floor(Math.random() * n);
+const one = a => a[rand(a.length)];
+const chance = p => Math.random() < p;
+const steps = (list, c = 'x') => list.reduce((s, i) => setAt(s, i, typeof c === 'function' ? c(i) : c), EMPTY);
+const every = (n, from = 0) => { const a = []; for (let i = from; i < 16; i += n) a.push(i); return a; };
+
+export function beatIdea() {
+  const boom = one([[0, 8], [0, 8, 10], [0, 4, 8, 12], [0, 6, 10], [0, 7, 8], [0, 3, 8, 11], [0, 6, 8, 14], [0, 10]]);
+  const four = boom.length === 4 && boom[1] === 4;
+  const crack = one([[4, 12], [4, 12], [4, 12], [4, 12, 15], [4, 7, 12]]);
+  const tss = four ? every(4, 2) : one([[], [], [14], [6], [10]]);
+  const tick = (four ? every(4) : one([every(2), every(2), every(1).filter(() => chance(0.8)), every(4, 2), [0, 2, 4, 6, 7, 8, 10, 12, 14]])).filter(i => !tss.includes(i));
+  const pop = one([[], [], [3, 11], [6, 14], [7, 10], [3, 6, 10], [15]]);
+  return Object.fromEntries(LANES.map(l => [l.id, steps({ boom, crack, tick, tss, pop }[l.id])]));
+}
+
+export function chordIdea(song) {
+  const m = MOODS[song.mood]; let out;
+  for (let t = 0; t < 40; t++) {
+    out = [0]; for (let i = 1; i < 4; i++) out.push(one(m.next[out[i - 1]]));
+    const last = out[3];
+    if (new Set(out).size >= 3 && m.next[last].includes(0)) break; // has to want to come home again
+  }
+  return out.join('');
+}
+
+export function bassIdea(song, part) {
+  const beat = song.blocks.find(b => b.role === 'beat');
+  const kicks = beat ? hits(pat(beat, part).boom).map(i => i - (i % 2)) : [];
+  const at = new Set([0, ...(kicks.length ? kicks : [8]), ...one([[], [6], [14], [10], [6, 14], [4, 12], [2, 8]])]);
+  const flavour = one([[0, 0, 0, 4], [0, 0, 2, 4], [0, 0, 0, 2], [0, 2, 3, 4], [0, 0, 4, 4]]);
+  return steps([...at], i => String(i === 0 ? 0 : i === 8 ? one([0, 0, 2]) : one(flavour)));
+}
+
+export function tuneIdea(song, block, part) {
+  const chords = chordsOf(song, part), per = block.scale;
+  const fits = (r, bar) => rowFitsChord(song.mood, song.key, block.scale, r, chords[bar]);
+  const nearFit = (r, bar) => { for (let d = 0; d < 6; d++) for (const q of [r - d, r + d]) if (q >= 0 && q < TUNE_ROWS && fits(q, bar)) return q; return r; };
+  const rhythm = () => one([[0, 4, 6, 8], [0, 2, 4, 8], [0, 4, 8, 10, 12], [0, 6, 8, 12], [2, 4, 6, 8], [0, 2, 4, 6, 8], [0, 6, 12], [0, 4, 6, 10]]);
+  const phrase = (rh, start, bar) => {
+    let r = start; const dir = chance(0.5) ? 1 : -1;
+    return rh.map((s, i) => {
+      if (i) r += chance(0.72) ? (chance(0.7) ? dir : -dir) : dir * -3;
+      if (r < 1) r = 2; if (r > TUNE_ROWS - 1) r = TUNE_ROWS - 3;
+      if (s % 8 === 0) r = nearFit(r, bar);
+      return [s, r];
+    });
+  };
+  const write = (notes, bar, fix) => notes.reduce((s, [i, r]) => setAt(s, i, (fix && i % 8 === 0 ? nearFit(r, bar) : r).toString(36)), EMPTY);
+  // say it, answer it, say it again, finish it
+  const rh = rhythm(), a = phrase(rh, 3 + rand(4), 0), b = phrase(chance(0.6) ? rh : rhythm(), 4 + rand(4), 1);
+  const end = [...a.slice(0, 2).map(([s, r]) => [s, r]), [8, chance(0.5) ? 0 : per]];
+  return [write(a, 0), write(b, 1, true), write(a, 2, true), write(end, 3, false)];
+}

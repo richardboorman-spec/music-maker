@@ -1,0 +1,364 @@
+// Turns a song into sound. The Rig is the mixing desk (used live and for saving a
+// sound file); the Engine keeps time.
+import { LANES, INST, chordVoicing, bassNote, tuneNote } from './theory.js';
+import { render, impulse } from './synth.js';
+import { PARTS, pat, chordsOf } from './song.js';
+
+const ROOM = { beat: 0.07, chords: 0.26, bass: 0.03, tune: 0.3, air: 0.04 };
+const ECHO = { tune: 0.14 };
+const LEVEL = { beat: 1.0, chords: 1.25, bass: 1.0, tune: 1.05, air: 0.9 };
+const LANE_PAN = { boom: 0, crack: 0.03, tick: 0.22, tss: 0.26, pop: -0.32 };
+const LANE_VEL = { boom: 1, crack: 0.95, tick: 0.9, tss: 0.85, pop: 0.8 };
+const FEEL = [1, 0.62, 0.8, 0.6]; // on the beat is stronger than in between: this is most of what "groove" is
+const ROLL = { 8: 0.4, 10: 0.5, 12: 0.62, 13: 0.7, 14: 0.82, 15: 0.95 };
+export const BAR = 16, LOOP = 64;
+
+const volume = v => Math.pow(v / 100, 1.6);
+const wobble = (v, n) => v * (1 - n / 2 + Math.random() * n);
+const noteKey = (inst, m) => `n:${inst}:${m + (INST[inst].up || 0)}`;
+
+let roomTone = null;
+function roomSound(ctx) {
+  if (!roomTone || roomTone.sampleRate !== ctx.sampleRate) {
+    const [L, R] = impulse(ctx.sampleRate); roomTone = ctx.createBuffer(2, L.length, ctx.sampleRate);
+    roomTone.copyToChannel(L, 0); roomTone.copyToChannel(R, 1);
+  }
+  return roomTone;
+}
+
+class Rig {
+  constructor(ctx, bank, bpm) {
+    this.ctx = ctx; this.bank = bank; this.chains = new Map(); this.open = null;
+    const g = v => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    this.sum = g(0.8);
+    const glue = ctx.createDynamicsCompressor();
+    Object.entries({ threshold: -16, knee: 12, ratio: 2.6, attack: 0.012, release: 0.18 }).forEach(([k, v]) => { glue[k].value = v; });
+    const stop = ctx.createDynamicsCompressor();
+    Object.entries({ threshold: -3, knee: 0, ratio: 20, attack: 0.001, release: 0.08 }).forEach(([k, v]) => { stop[k].value = v; });
+    this.out = g(0.92);
+    this.sum.connect(glue); glue.connect(stop); stop.connect(this.out); this.out.connect(ctx.destination);
+
+    this.duck = g(1); this.duck.connect(this.sum);
+    this.room = ctx.createConvolver();
+    this.room.buffer = roomSound(ctx);
+    const wet = g(0.9); this.room.connect(wet); wet.connect(this.sum);
+    this.echo = ctx.createDelay(1.5); const fb = g(0.32), soft = ctx.createBiquadFilter();
+    soft.type = 'lowpass'; soft.frequency.value = 2400;
+    this.echo.connect(soft); soft.connect(fb); fb.connect(this.echo); soft.connect(this.sum); soft.connect(this.room);
+    this.echo.delayTime.value = 45 / bpm;
+  }
+  tempo(bpm) { this.echo.delayTime.setTargetAtTime(45 / bpm, this.ctx.currentTime, 0.05); }
+
+  chain(b, song) {
+    let c = this.chains.get(b.id);
+    if (!c) {
+      const x = this.ctx, inn = x.createGain(), pan = x.createStereoPanner(), room = x.createGain(), echo = x.createGain();
+      inn.connect(pan); pan.connect(b.role === 'chords' || b.role === 'air' ? this.duck : this.sum);
+      pan.connect(room); room.connect(this.room); room.gain.value = ROOM[b.role];
+      if (ECHO[b.role]) { pan.connect(echo); echo.connect(this.echo); echo.gain.value = ECHO[b.role]; }
+      const nth = Math.max(0, song.blocks.filter(k => k.role === b.role).findIndex(k => k.id === b.id));
+      pan.pan.value = b.role === 'chords' ? [-0.16, 0.34, -0.4][nth % 3] : b.role === 'tune' ? [0.12, -0.32, 0.4][nth % 3] : 0;
+      c = { in: inn, lanes: {}, vol: -1 }; this.chains.set(b.id, c);
+    }
+    const v = volume(b.vol) * LEVEL[b.role];
+    if (v !== c.vol) {
+      if (c.vol < 0) c.in.gain.value = v; else c.in.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
+      c.vol = v;
+    }
+    return c;
+  }
+  drop(id) { const c = this.chains.get(id); if (c) { c.in.disconnect(); this.chains.delete(id); } }
+
+  // One sound, at one moment.
+  voice(key, dest, time, { vel = 1, dur = 0, rel = 0.08, rate = 1, loop = false } = {}) {
+    let buf = this.bank.get(key);
+    if (!buf) { const near = this.bank.nearest(key); if (!near) return null; buf = near.buf; rate *= near.rate; }
+    const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    s.buffer = buf; s.playbackRate.value = rate; s.loop = loop;
+    g.gain.setValueAtTime(vel, time); s.connect(g); g.connect(dest); s.start(time);
+    if (dur) { g.gain.setTargetAtTime(0, time + dur, rel); s.stop(time + dur + rel * 7); }
+    return { s, g };
+  }
+  drum(b, song, lane, time, vel) {
+    const c = this.chain(b, song);
+    if (!c.lanes[lane]) { const p = this.ctx.createStereoPanner(); p.pan.value = LANE_PAN[lane]; p.connect(c.in); c.lanes[lane] = p; }
+    if (lane === 'tick' || lane === 'tss') { // closing the hi-hat cuts the open one short, like the real thing
+      if (this.open) this.open.g.gain.setTargetAtTime(0, time, 0.012);
+      this.open = null;
+    }
+    const v = this.voice(`d:${b.inst}:${lane}`, c.lanes[lane], time, { vel: vel * LANE_VEL[lane], rate: lane === 'boom' ? 1 : wobble(1.01, 0.02) });
+    if (lane === 'tss') this.open = v;
+    if (lane === 'boom') {
+      this.duck.gain.setTargetAtTime(0.74, time, 0.006); this.duck.gain.setTargetAtTime(1, time + 0.06, 0.09);
+    }
+  }
+  note(b, song, midi, time, dur, vel) {
+    const i = INST[b.inst], bouncy = b.touch === 'bouncy';
+    const hold = i.sustain || bouncy ? dur : Math.max(dur, 0.35) + 0.12;
+    this.voice(noteKey(b.inst, midi), this.chain(b, song).in, time, { vel, dur: hold, rel: i.sustain ? 0.09 : bouncy ? 0.05 : 0.16 });
+  }
+  air(b, song, time, dur) {
+    const v = this.voice(`a:${b.inst}`, this.chain(b, song).in, time, { vel: 1, loop: true });
+    if (!v) return null;
+    v.g.gain.setValueAtTime(0, time); v.g.gain.setTargetAtTime(1, time, 0.4);
+    if (dur) { v.g.gain.setTargetAtTime(0, time + dur, 0.5); v.s.stop(time + dur + 3); }
+    return v;
+  }
+
+  /* Everything that happens on one sixteenth. Returns what sounded, so the pictures can dance. */
+  step(song, at, time, sps) {
+    const { part, idx, bar, i, rollIn, crash, skip, active } = at, out = [];
+    const chord = song.mood ? chordsOf(song, part)[bar] : 0, beat = i % 4;
+    for (const b of active) {
+      if (b.role === 'beat') {
+        const p = pat(b, part);
+        for (const { id } of LANES) {
+          if (p[id][i] !== 'x' || (skip && skip.id === b.id && skip.lane === id)) continue;
+          if (rollIn && id === 'crack' && i >= 8) continue;
+          const v = id === 'boom' ? (beat ? 0.86 : 1) : FEEL[beat] * (i === 0 ? 1 : 0.95);
+          this.drum(b, song, id, time, wobble(v, 0.12)); out.push([b.id, id]);
+        }
+      } else if (b.role === 'chords') {
+        const notes = this.comp(b, song, chord, i, time, sps); if (notes) out.push([b.id, bar]);
+      } else if (b.role === 'bass') {
+        const p = pat(b, part), c = p[i]; if (c === '.') continue;
+        const len = gapAfter(p, i, 16);
+        const d = (b.touch === 'bouncy' ? Math.min(len, 2) * 0.55 : Math.min(len, 8) * 0.96) * sps;
+        this.note(b, song, bassNote(song.mood, song.key, chord, +c), time, d, wobble(beat ? 0.86 : 1, 0.08)); out.push([b.id, i]);
+      } else if (b.role === 'tune') {
+        const p = pat(b, part), c = p[bar][i]; if (c === '.' || (skip && skip.id === b.id)) continue;
+        const len = gapAfter(p[bar] + p[(bar + 1) % 4], i, 32);
+        const d = (b.touch === 'bouncy' ? Math.min(len, 2) * 0.5 : Math.min(len, 8) * 0.98) * sps;
+        this.note(b, song, tuneNote(song.mood, song.key, b.scale, parseInt(c, 36)), time, d, wobble(beat ? 0.82 : 1, 0.1)); out.push([b.id, bar * 16 + i]);
+      }
+    }
+    const kit = (rollIn || crash) && song.blocks.find(b => b.role === 'beat' && !b.mute);
+    if (kit && rollIn && ROLL[i]) this.drum(kit, song, 'crack', time, ROLL[i]);
+    if (kit && crash) this.voice('crash', this.chain(kit, song).in, time, { vel: 0.8 });
+    return out;
+  }
+
+  // How the chords are played: held, on the beat, off the beat, skipping, or one at a time.
+  comp(b, song, chord, i, time, sps) {
+    const v = chordVoicing(song.mood, song.key, chord), strum = b.inst === 'guitar' ? 0.02 : INST[b.inst].sustain ? 0 : 0.006;
+    const all = (dur, vel, up) => { (up ? [...v].reverse() : v).forEach((m, k) => this.note(b, song, m, time + k * strum, dur * sps, wobble(vel, 0.1) * 0.62)); return true; };
+    if (b.style === 'long') return i === 0 && all(15.6, 1);
+    if (b.style === 'pulse') return i % 4 === 0 && all(INST[b.inst].sustain ? 3.2 : 3.6, i === 0 ? 1 : 0.8);
+    if (b.style === 'bounce') return i % 4 === 2 && all(1.1, 0.92, true);
+    if (b.style === 'skip') { const L = { 0: 2.4, 3: 2.4, 6: 3.4, 11: 2, 14: 1.6 }[i]; return !!L && all(L, i === 0 ? 1 : 0.82, i % 4 !== 0); }
+    if (b.style === 'roll') {
+      if (i % 2) return false;
+      const up = [...v, v[0] + 12], path = [0, 1, 2, 3, 2, 1, 2, 1], m = up[Math.min(path[i / 2], up.length - 1)];
+      this.note(b, song, m, time, (INST[b.inst].sustain ? 2.2 : 4) * sps, wobble(i === 0 ? 1 : 0.8, 0.12) * 0.85); return true;
+    }
+    return false;
+  }
+  // An ending lands on Home and rings out.
+  land(song, active, time, sps) {
+    if (!song.mood) return;
+    for (const b of active) {
+      if (b.role === 'chords') chordVoicing(song.mood, song.key, 0).forEach((m, k) => this.note(b, song, m, time + k * 0.03, 14 * sps, 0.6));
+      if (b.role === 'bass') this.note(b, song, bassNote(song.mood, song.key, 0, 0), time, 14 * sps, 0.9);
+      if (b.role === 'tune') this.note(b, song, tuneNote(song.mood, song.key, b.scale, b.scale), time, 14 * sps, 0.7);
+    }
+  }
+}
+
+function gapAfter(p, i, max) { for (let k = 1; k < max; k++) if (p[(i + k) % p.length] !== '.') return k; return max; }
+
+// Swing stretches the first half of each beat and squeezes the second.
+export function swung(i, swing) {
+  const p = i % 4, r = 2 + swing / 60 * 0.667;
+  return (p < 2 ? p * r / 2 : r + (p - 2) * (4 - r) / 2) - p;
+}
+const sounding = (song, k) => song.blocks.filter(b => !b.mute && !(song.parts[k] && song.parts[k].off.includes(b.id)));
+export const songSteps = song => song.parts.length * LOOP + (song.parts[song.parts.length - 1].kind === 'ending' ? BAR : 0);
+export const songSeconds = song => songSteps(song) * 15 / song.bpm;
+
+// Where are we, and who's playing? n counts sixteenths from the top.
+function locate(song, mode, part, n) {
+  const i = n % BAR, bar = Math.floor(n / BAR) % 4;
+  if (mode === 'loop') return { part, idx: -1, bar, i, active: song.blocks.filter(b => !b.mute) };
+  const idx = Math.floor(n / LOOP), here = song.parts[idx], next = song.parts[idx + 1];
+  if (!here) return { landing: true, i, bar, idx: song.parts.length - 1, part: 'a', active: sounding(song, song.parts.length - 1) };
+  return { part: PARTS[here.kind].uses, idx, bar, i, active: sounding(song, idx), rollIn: bar === 3 && !!next && next.fill, crash: n % LOOP === 0 && here.fill };
+}
+
+// Everything a song needs to be ready before it's played.
+export function keysFor(song) {
+  const k = new Set();
+  for (const b of song.blocks) {
+    if (b.role === 'beat') LANES.forEach(l => k.add(`d:${b.inst}:${l.id}`));
+    else if (b.role === 'air') k.add(`a:${b.inst}`);
+    else if (song.mood) {
+      const chords = new Set([...chordsOf(song, 'a'), ...chordsOf(song, 'b'), 0]);
+      if (b.role === 'chords') chords.forEach(c => { const v = chordVoicing(song.mood, song.key, c); v.forEach(m => k.add(noteKey(b.inst, m))); if (b.style === 'roll') k.add(noteKey(b.inst, v[0] + 12)); });
+      if (b.role === 'bass') chords.forEach(c => [0, 1, 2, 3, 4].forEach(r => k.add(noteKey(b.inst, bassNote(song.mood, song.key, c, r)))));
+      if (b.role === 'tune') for (let r = 0; r < 11; r++) k.add(noteKey(b.inst, tuneNote(song.mood, song.key, b.scale, r)));
+    }
+  }
+  if (song.parts.some(p => p.fill)) k.add('crash');
+  return [...k];
+}
+
+// ---------------------------------------------------------------- the store of rendered sounds
+class Bank {
+  constructor() { this.map = new Map(); this.waiting = new Map(); this.queue = []; this.size = 0; this.keep = new Set(); this.ctx = null; }
+  start(ctx) {
+    this.ctx = ctx;
+    try {
+      this.worker = new Worker(new URL('./synth-worker.js', import.meta.url), { type: 'module' });
+      this.worker.onmessage = e => this.done(e.data);
+      this.worker.onerror = () => { this.worker = null; this.queue = [...this.waiting.keys()]; this.grind(); };
+    } catch { this.worker = null; }
+  }
+  get(k) { return this.map.get(k); }
+  nearest(key) { // not ready yet? borrow the closest note and bend it
+    if (key[0] !== 'n') return null;
+    const [, inst, m] = key.split(':'); let best = null, gap = 13;
+    for (const [k, buf] of this.map) { const [t, i, q] = k.split(':'); if (t === 'n' && i === inst && Math.abs(q - m) < gap) { gap = Math.abs(q - m); best = { buf, rate: Math.pow(2, (m - q) / 12) }; } }
+    return best;
+  }
+  want(keys) {
+    const jobs = keys.filter(k => !this.map.has(k)).map(k => {
+      let w = this.waiting.get(k);
+      if (!w) {
+        w = {}; w.promise = new Promise(r => { w.resolve = r; }); this.waiting.set(k, w);
+        if (this.worker) this.worker.postMessage(k); else { this.queue.push(k); if (this.queue.length === 1) this.grind(); }
+      }
+      return w.promise;
+    });
+    return Promise.all(jobs);
+  }
+  grind() { setTimeout(() => { const k = this.queue[0]; if (!k) return; if (!this.map.has(k)) this.done({ key: k, ...render(k) }); this.queue.shift(); if (this.queue.length) this.grind(); }, 0); }
+  done({ key, data, rate }) {
+    const b = this.ctx.createBuffer(1, data.length, rate); b.copyToChannel(data, 0);
+    this.map.set(key, b); this.size += data.length;
+    const w = this.waiting.get(key); if (w) { this.waiting.delete(key); w.resolve(); }
+    for (const [k, v] of this.map) { if (this.size < 2.4e7) break; if (!this.keep.has(k)) { this.map.delete(k); this.size -= v.length; } }
+  }
+}
+
+// ---------------------------------------------------------------- keeping time
+export class Engine {
+  constructor(getSong) { this.getSong = getSong; this.bank = new Bank(); this.playing = false; this.events = []; this.last = null; this.airs = new Map(); this.onend = () => {}; }
+
+  // Phones only allow sound after a touch, so this is called from one.
+  wake() {
+    if (!this.ctx) {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* only Safari has this: lets sound through the mute switch */ }
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+      this.bank.start(this.ctx); this.rig = new Rig(this.ctx, this.bank, this.getSong() ? this.getSong().bpm : 100);
+      this.prepare();
+    }
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    return this.ctx;
+  }
+  prepare() {
+    const s = this.getSong(); if (!s || !this.ctx) return Promise.resolve();
+    const k = keysFor(s); this.bank.keep = new Set(k); return this.bank.want(k);
+  }
+  lag() { return Math.min(0.3, this.ctx.outputLatency || this.ctx.baseLatency || 0); }
+
+  play(mode, part = 'a', from = 0) {
+    this.wake(); this.quiet();
+    this.mode = mode; this.part = part; this.n = from * LOOP; this.playing = true; this.events = []; this.last = null; this.stopping = false;
+    // The very first sounds may still be being made: wait a moment for them, but never for long.
+    const token = this.token = {};
+    Promise.race([this.prepare(), new Promise(r => setTimeout(r, 700))]).then(() => {
+      if (this.token !== token) return;
+      this.next = this.ctx.currentTime + 0.06; this.timer = setInterval(() => this.pump(), 25); this.pump();
+    });
+  }
+  stop() { this.playing = false; this.token = null; this.quiet(); }
+  quiet() {
+    clearInterval(this.timer);
+    if (!this.ctx) return;
+    // Fade the whole desk and wheel in a fresh one, so nothing already queued is heard.
+    const old = this.rig, t = this.ctx.currentTime;
+    if (old && (this.airs.size || this.last || this.events.length)) {
+      old.out.gain.setTargetAtTime(0, t, 0.03); setTimeout(() => old.out.disconnect(), 300);
+      this.rig = new Rig(this.ctx, this.bank, this.getSong() ? this.getSong().bpm : 100);
+    }
+    this.airs.clear(); this.events = []; this.last = null;
+  }
+
+  pump() {
+    const song = this.getSong(); if (!song || !this.playing) return;
+    const sps = 15 / song.bpm, now = this.ctx.currentTime;
+    if (song.bpm !== this.bpm) { this.bpm = song.bpm; this.rig.tempo(song.bpm); }
+    if (this.next < now - 0.25) this.next = now + 0.05; // the tablet had a hiccup: carry on rather than cram
+    while (this.next < now + 0.14) {
+      if (this.stopping) { if (now > this.stopAt) { this.stop(); this.onend(); } return; }
+      const total = this.mode === 'song' ? songSteps(song) : LOOP;
+      if (this.mode === 'song' && this.n >= total) { this.stopping = true; this.stopAt = this.next + 1.6; this.tendAir(song, [], this.next); return; }
+      const n = this.mode === 'loop' ? this.n % LOOP : this.n, at = locate(song, this.mode, this.part, n);
+      const t = this.next + swung(n, song.swing) * sps;
+      if (this.skip && this.skip.n === this.n) at.skip = this.skip;
+      if (at.landing) { if (at.i === 0) this.rig.land(song, at.active, t, sps); }
+      this.tendAir(song, at.landing ? [] : at.active, t);
+      const sounded = at.landing ? (at.i === 0 ? at.active.map(b => [b.id, 0]) : []) : this.rig.step(song, at, t, sps);
+      this.events.push({ t, sps, n, i: at.i, bar: at.bar, idx: at.idx, part: at.part, hits: sounded });
+      this.n++; this.next += sps;
+    }
+  }
+  tendAir(song, active, t) {
+    const want = new Map(active.filter(b => b.role === 'air').map(b => [b.id, b]));
+    for (const [id, a] of this.airs) {
+      const b = want.get(id);
+      if (!b || b.inst !== a.inst) { a.v.g.gain.setTargetAtTime(0, t, 0.25); a.v.s.stop(t + 1.6); this.airs.delete(id); }
+      else this.rig.chain(b, song);
+    }
+    for (const [id, b] of want) if (!this.airs.has(id)) { const v = this.rig.air(b, song, t); if (v) this.airs.set(id, { v, inst: b.inst }); }
+  }
+
+  // For the pictures: what's due to be seen right now.
+  look(onHit) {
+    if (!this.playing || !this.ctx) return null;
+    const t = this.ctx.currentTime - this.lag();
+    while (this.events.length && this.events[0].t <= t) { this.last = this.events.shift(); this.last.hits.forEach(h => onHit(h[0], h[1], this.last)); }
+    if (!this.last) return null;
+    return { ...this.last, frac: Math.min(1, (t - this.last.t) / this.last.sps) };
+  }
+
+  // Playing by hand.
+  tapDrum(b, lane) { this.wake(); this.bank.want([`d:${b.inst}:${lane}`]).then(() => this.rig.drum(b, this.getSong(), lane, this.ctx.currentTime, 1)); }
+  tapNote(b, midi, sec = 0.35) { this.wake(); const s = this.getSong(); this.bank.want([noteKey(b.inst, midi)]).then(() => this.rig.note(b, s, midi, this.ctx.currentTime, sec, 0.9)); }
+  tapChord(b, chord, sec = 0.9) { const s = this.getSong(); chordVoicing(s.mood, s.key, chord).forEach(m => this.tapNote(b, m, sec)); }
+  // Which sixteenth did that tap belong to?
+  nearest() {
+    if (!this.playing || !this.last) return null;
+    const t = this.ctx.currentTime - this.lag(), n = this.last.n + (t - this.last.t) / this.last.sps, r = Math.round(n);
+    // this.n is the next step to be queued; the one we're seeing is behind it by whatever is still queued up.
+    return { n: ((r % LOOP) + LOOP) % LOOP, abs: this.n - this.events.length - 1 + (r - this.last.n) };
+  }
+  // Don't play a freshly tapped note twice.
+  hush(id, lane, abs) { this.skip = { id, lane, n: abs }; }
+
+  // ---------------------------------------------------------------- saving a sound file
+  async bounce(song, progress = () => {}) {
+    this.wake(); await this.bank.want(keysFor(song));
+    const sr = 44100, sps = 15 / song.bpm, steps = songSteps(song), sec = 0.05 + steps * sps + 2.4;
+    const off = new OfflineAudioContext(2, Math.ceil(sec * sr), sr), rig = new Rig(off, this.bank, song.bpm);
+    const airs = new Map();
+    for (let n = 0; n < steps; n++) {
+      const at = locate(song, 'song', 'a', n), t = 0.05 + (n + swung(n, song.swing)) * sps;
+      if (at.landing) { if (at.i === 0) rig.land(song, at.active, t, sps); } else rig.step(song, at, t, sps);
+      const on = new Set(at.landing ? [] : at.active.filter(b => b.role === 'air').map(b => b.id));
+      for (const [id, v] of airs) if (!on.has(id)) { v.g.gain.setTargetAtTime(0, t, 0.5); v.s.stop(t + 3); airs.delete(id); }
+      for (const id of on) if (!airs.has(id)) { const v = rig.air(song.blocks.find(b => b.id === id), song, t); if (v) airs.set(id, v); }
+    }
+    for (const v of airs.values()) v.g.gain.setTargetAtTime(0, sec - 2.2, 0.5);
+    progress(); const out = await off.startRendering();
+    return wav(out);
+  }
+}
+
+function wav(b) {
+  const L = b.getChannelData(0), R = b.getChannelData(1), n = L.length, v = new DataView(new ArrayBuffer(44 + n * 4));
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
+  v.setUint32(24, b.sampleRate, true); v.setUint32(28, b.sampleRate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 4, true);
+  for (let i = 0, o = 44; i < n; i++, o += 4) { v.setInt16(o, Math.max(-1, Math.min(1, L[i])) * 32767, true); v.setInt16(o + 2, Math.max(-1, Math.min(1, R[i])) * 32767, true); }
+  return new Blob([v], { type: 'audio/wav' });
+}

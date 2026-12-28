@@ -1,0 +1,160 @@
+// The quiet teacher. It never blocks anything: it notices what you've made,
+// suggests the next small thing, and gives a name to what you just did.
+import { LANES, MOODS, ORDER, isHomeRow } from './theory.js';
+import { hits, pat, chordsOf, progOf, EMPTY, hasChorus, blockEmpty } from './song.js';
+
+const n = (p, l) => hits(p[l]).length;
+const has = (s, ...i) => i.every(k => s[k] !== '.');
+
+/*
+  Each nudge: { say, lane?, ghost?, act?, done? }
+  ghost = steps that glow as a suggestion. done = this block is in good shape, so point onward.
+*/
+export function beatNudge(p) {
+  const total = LANES.reduce((a, l) => a + n(p, l.id), 0);
+  if (!n(p, 'boom')) return { say: 'Every song has a heartbeat. Tap a glowing dot.', lane: 'boom', ghost: [0, 8] };
+  if (!has(p.boom, 0)) return { say: 'Put a Boom right at the top. That’s where the circle begins.', lane: 'boom', ghost: [0] };
+  if (!n(p, 'crack')) return { say: 'Now answer the Boom with a Crack.', lane: 'crack', ghost: [4, 12] };
+  if (!n(p, 'tick') && !n(p, 'tss')) return { say: 'Ticks keep it moving. Run your finger round the ring.', lane: 'tick', ghost: [0, 2, 4, 6, 8, 10, 12, 14] };
+  if (total > 40 || n(p, 'boom') > 9 || n(p, 'crack') > 8) return { say: 'That’s busy! Rub a few out. The gaps are what make people dance.', done: true };
+  if (hits(p.boom).every(i => i % 4 === 0) && hits(p.crack).every(i => i % 4 === 0)) return { say: 'Solid. Want a surprise? Add a Boom where nobody expects one.', lane: 'boom', ghost: [6, 10, 14].filter(i => !has(p.boom, i)), done: true };
+  if (!n(p, 'pop')) return { say: 'That’s a groove. A Pop or two could be your secret ingredient.', lane: 'pop', ghost: [3, 11], done: true };
+  return { say: 'That’s a groove, and nobody else has made it.', done: true };
+}
+
+export function chordNudge(song, part) {
+  const pr = progOf(song, part), m = MOODS[song.mood];
+  const gap = pr.indexOf('.'), ch = chordsOf(song, part);
+  if (gap > 0) return { say: gap === 1 ? 'You start at Home. Where to next? Glowing ones sound good.' : gap === 3 ? 'One more. Which one makes you want to go round again?' : 'Keep travelling. Trust your ears.', bar: gap, glow: m.next[ch[gap - 1]] };
+  if (new Set(pr).size === 1) return { say: 'You never left Home! Try moving one of these up.', bar: 1, glow: m.next[ch[0]] };
+  if (ch[3] === 0 && ch[0] === 0) return { say: 'You land back Home early. Ending somewhere higher makes the loop want to turn.', bar: 3, glow: [m.pull], done: true };
+  return { say: ch[3] === m.pull ? 'Hear it lean back towards Home at the end? Lovely.' : 'Away from Home and back again. That’s a journey.', done: true };
+}
+
+export function bassNudge(song, block, part) {
+  const p = pat(block, part), h = hits(p), beat = song.blocks.find(b => b.role === 'beat');
+  const kick = beat ? [...new Set(hits(pat(beat, part).boom).map(i => i - (i % 2)))] : [];
+  if (!h.length) return { say: 'Bass joins the beat to the chords. Start low, at the very beginning.', ghost: [[0, 0]] };
+  if (!has(p, 0)) return { say: 'Give the first beat some weight. Low and left.', ghost: [[0, 0]] };
+  const miss = kick.filter(i => p[i] === '.');
+  if (h.length < 3 && miss.length) return { say: 'Bass and Boom are best friends. Put them together.', ghost: miss.map(i => [i, 0]) };
+  if (h.length < 3) return { say: 'Add one or two more, and leave room between them.', ghost: [[6, 0], [10, 2]] };
+  if (h.every(i => p[i] === '0')) return { say: 'Make one of them jump to the top row.', ghost: h.slice(-1).map(i => [i, 4]), done: true };
+  if (h.length > 7) return { say: 'Bass is strongest when it takes a breath. Try rubbing one out.', done: true };
+  return { say: 'Feel how it holds everything up? You can’t un-hear it now.', done: true };
+}
+
+export function tuneNudge(song, block, part, bar) {
+  const p = pat(block, part), c = p.map(s => hits(s).length), all = c.reduce((a, b) => a + b, 0);
+  if (!all) return { say: 'Draw a tune with your finger. Bright rows fit best.' };
+  const first = c.findIndex(x => x > 0);
+  const free = [2, 1, 3, 0].find(i => c[i] === 0);
+  if (c[first] < 3) return { say: 'Nice start. Give it a few more notes.' };
+  if (free !== undefined && c.filter(x => x).length < 3) return { say: `Good tunes repeat themselves. Copy bar ${first + 1} into bar ${free + 1}?`, act: { label: 'Copy it', from: first, to: free } };
+  if (all > 26) return { say: 'Let it breathe. A tune needs somewhere to rest.', done: true };
+  if (p[0] !== EMPTY && p[0] === p[1] && p[1] === p[2] && p[2] === p[3]) return { say: 'It’s stuck in our heads! Now change the ending of bar 4.', goto: 3, done: true };
+  const lastBar = [3, 2, 1, 0].find(i => c[i]), lastNote = hits(p[lastBar]).pop();
+  if (!isHomeRow(song.mood, block.scale, parseInt(p[lastBar][lastNote], 36))) return { say: 'Finish on a row marked with a ring to make it sound finished. Or don’t, to keep us waiting.', done: true };
+  return { say: 'That’s a tune. Try humming it.', done: true };
+}
+
+// What the studio suggests next. role = the block to add.
+export function studioNudge(song, part) {
+  const roles = song.blocks.map(b => b.role), missing = ORDER.find(r => !roles.includes(r));
+  const empty = song.blocks.find(blockEmpty);
+  if (empty) return { say: 'This one’s still quiet. Tap it to fill it in.', block: empty.id };
+  if (missing === 'beat') return { say: 'Start with the beat.', role: 'beat' };
+  if (missing === 'chords') return { say: 'You’ve got a heartbeat. Now give it a feeling.', role: 'chords' };
+  if (missing === 'bass') return { say: 'Lovely. It needs something deep underneath.', role: 'bass' };
+  if (missing === 'tune') return { say: 'Now the bit people will hum.', role: 'tune' };
+  if (!hasChorus(song)) return part === 'b'
+    ? { say: 'Your chorus starts as a copy of your verse. Change any block to make it bigger.' }
+    : { say: 'That’s a verse! Tap Chorus to make the big bit.', chorus: true };
+  if (song.parts.length < 3) return { say: 'You have a verse and a chorus. Time to stack them into a song.', song: true };
+  if (missing === 'air') return { say: 'One last touch: where does your song live?', role: 'air' };
+  if (!song.named) return { say: 'This deserves a name.', name: true };
+  return { say: 'Your song. Keep playing with it, or press play and enjoy it.' };
+}
+
+export function songNudge(song) {
+  const k = song.parts.map(p => p.kind), nb = song.blocks.length;
+  const on = i => nb - song.parts[i].off.length;
+  if (k.length === 1) return { say: 'Songs are built in parts. What comes after the verse?' };
+  if (!k.includes('chorus')) return { say: 'Every part so far is calm. A chorus will lift it.' };
+  if (nb >= 3 && song.parts.every((p, i) => on(i) === nb)) return { say: 'Everyone’s playing all the time! Tap some shapes in the verse to rest them. Then the chorus feels huge.' };
+  if (k[0] !== 'intro') return { say: 'Try an intro with just one or two blocks, to pull people in.' };
+  if (k[k.length - 1] !== 'ending') return { say: 'How does it finish? An ending with fewer blocks lets it land gently.' };
+  return { say: 'That’s a whole song. Press play and listen from the top.' };
+}
+// The part that usually comes next.
+export function nextPart(song) {
+  const k = song.parts.map(p => p.kind), last = k[k.length - 1];
+  const chor = k.filter(x => x === 'chorus').length;
+  if (last === 'ending') return null;
+  if (last === 'chorus') return chor === 1 ? 'verse' : chor === 2 && !k.includes('break') ? 'break' : 'ending';
+  return 'chorus';
+}
+// A sensible starting set of who plays, by kind of part.
+export function restFor(song, kind) {
+  const ids = r => song.blocks.filter(b => r.includes(b.role)).map(b => b.id);
+  const all = song.blocks.length; let off = [];
+  if (kind === 'intro') off = ids(['beat', 'bass', 'tune']);
+  if (kind === 'break') off = ids(['beat', 'bass']);
+  if (kind === 'ending') off = ids(['beat', 'bass']);
+  if (kind === 'verse') { const t = ids(['tune']); if (t.length > 1) off = t.slice(1); }
+  return off.length >= all ? off.slice(1) : off;
+}
+
+// ---------------------------------------------------------------- discoveries
+export const DISCOVERIES = [
+  ['downbeat',  'Downbeat',   'The first beat of the bar. It’s the one your foot wants to stamp on.'],
+  ['backbeat',  'Backbeat',   'A crack on beats 2 and 4. It’s what makes a crowd clap along.'],
+  ['four',      'Four on the floor', 'A boom on every beat. Almost all dance music runs on this.'],
+  ['synco',     'Syncopation', 'A hit where nobody expects it. It gives you that little lurch.'],
+  ['swing',     'Swing',      'Uneven steps, long then short, like skipping instead of walking.'],
+  ['tempo',     'Tempo',      'How fast the beat goes. A resting grown-up’s heart does about 70 beats a minute.'],
+  ['major',     'Major',      'The scale behind most happy songs.'],
+  ['minor',     'Minor',      'One note lower in the middle, and suddenly it’s night-time.'],
+  ['prog',      'Chord progression', 'A path of chords. Thousands of songs share the same few paths.'],
+  ['cadence',   'Tension and release', 'A chord that leans, and the Home that catches it.'],
+  ['arp',       'Arpeggio',   'A chord played one note at a time. It’s Italian for “like a harp”.'],
+  ['pocket',    'In the pocket', 'Bass and drum landing together. Bands spend years on this.'],
+  ['octave',    'Octave',     'The same note, higher up. Sing “Some-where” over the rainbow: that’s one.'],
+  ['motif',     'Motif',      'A little idea that comes back. It’s how a tune gets stuck in your head.'],
+  ['leap',      'Step and leap', 'Small moves, then one big jump. Great tunes use both.'],
+  ['staccato',  'Staccato',   'Short, bouncy notes with air between them.'],
+  ['timbre',    'Timbre',     'Same notes, different voice. You say it “tam-ber”.'],
+  ['harmony',   'Harmony',    'Two tunes at the same time, getting along.'],
+  ['form',      'Verse and chorus', 'The verse tells the story. The chorus is the bit everyone sings.'],
+  ['dynamics',  'Dynamics',   'Start small so there’s somewhere to grow.'],
+].map(([id, word, about]) => ({ id, word, about }));
+
+const TESTS = {
+  downbeat: s => beats(s).some(p => has(p.boom, 0)),
+  backbeat: s => beats(s).some(p => has(p.crack, 4, 12) && !has(p.crack, 0) && !has(p.crack, 8)),
+  four: s => beats(s).some(p => has(p.boom, 0, 4, 8, 12)),
+  synco: s => beats(s).some(p => n(p, 'boom') > 1 && has(p.boom, 0) && hits(p.boom).some(i => i % 4 !== 0 && p.boom[(i + 1) % 16] === '.' )),
+  swing: s => s.swing >= 15,
+  prog: s => progs(s).some(p => !p.includes('.') && new Set(p).size >= 3),
+  cadence: s => !!s.mood && progs(s).some(p => p[0] === '0' && +p[3] === MOODS[s.mood].pull),
+  major: s => !!s.mood && !MOODS[s.mood].minor,
+  minor: s => !!s.mood && MOODS[s.mood].minor,
+  arp: s => s.blocks.some(b => b.style === 'roll'),
+  pocket: s => s.blocks.some(b => b.role === 'bass' && beats(s, 'a').some(p => { const k = hits(p.boom); return k.length > 1 && k.every(i => b.a[i - (i % 2)] !== '.'); })),
+  octave: s => s.blocks.some(b => b.role === 'bass' && [b.a, b.b].some(p => p && p.includes('0') && p.includes('4'))),
+  motif: s => tunes(s).some(p => p.some((x, i) => hits(x).length > 2 && p.indexOf(x) !== i)),
+  leap: s => tunes(s).some(p => { const r = p.flatMap(x => hits(x).map(i => parseInt(x[i], 36))), d = r.slice(1).map((v, i) => Math.abs(v - r[i])); return r.length > 5 && d.filter(x => x === 1).length > 1 && d.some(x => x > 3); }),
+  staccato: s => s.blocks.some(b => b.touch === 'bouncy' && !blockEmpty(b)),
+  harmony: s => s.blocks.filter(b => b.role === 'tune' && !blockEmpty(b)).length > 1,
+  form: s => s.parts.some(p => p.kind === 'verse') && s.parts.some(p => p.kind === 'chorus') && hasChorus(s),
+  dynamics: s => { const c = s.parts.filter(p => p.kind === 'chorus').map(p => p.off.length), i = s.parts[0]; return s.blocks.length > 2 && c.length > 0 && i.kind === 'intro' && i.off.length > Math.min(...c); },
+};
+const both = (s, role) => s.blocks.filter(b => b.role === role).flatMap(b => [b.a, b.b].filter(Boolean));
+const beats = (s) => both(s, 'beat');
+const tunes = s => both(s, 'tune');
+const progs = s => (s.blocks.some(b => b.role === 'chords') ? [s.prog.a, s.prog.b].filter(Boolean) : []);
+
+// tempo and timbre are about doing, so the app reports those itself.
+export function newlyTrue(song, already) {
+  return DISCOVERIES.filter(d => TESTS[d.id] && !already.includes(d.id) && TESTS[d.id](song)).map(d => d.id);
+}

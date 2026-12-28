@@ -1,0 +1,165 @@
+// What a song is, how it's kept, and how it travels between devices.
+import { MOODS, ROLES, LANES, STYLES, TUNE_ROWS, BASS_ROWS } from './theory.js';
+
+/*
+  song = {
+    id, name, named, bpm, swing (0-60), mood (or null until a feeling is picked), key,
+    prog:   { a: '0513', b: null },            four bars, one chord each ('.' = stay put)
+    blocks: [{ id, role, inst, vol, mute, ...options, a: pattern, b: pattern|null }],
+    parts:  [{ kind, off: [blockId], fill }],  the order the song is played in
+  }
+  Every pattern has a verse version (a) and, once something is changed, a chorus version (b).
+    beat  { boom, crack, tick, tss, pop } each a 16 character string, 'x' = hit
+    bass  16 characters, '.' or a row 0-4
+    tune  four strings of 16, '.' or a row in base 36
+*/
+export const EMPTY = '.'.repeat(16);
+export const MAX_BLOCKS = 8;
+export const MAX_PARTS = 16;
+export const PARTS = {
+  intro:  { name: 'Intro',  uses: 'a' },
+  verse:  { name: 'Verse',  uses: 'a' },
+  chorus: { name: 'Chorus', uses: 'b' },
+  break:  { name: 'Break',  uses: 'a' },
+  ending: { name: 'Ending', uses: 'a' },
+};
+
+export const uid = () => Math.random().toString(36).slice(2, 8);
+export const clone = o => JSON.parse(JSON.stringify(o));
+
+export function newSong() {
+  return {
+    id: uid() + uid(), name: '', named: false, bpm: 100, swing: 0, mood: null, key: 0,
+    prog: { a: '0...', b: null }, blocks: [], parts: [{ kind: 'verse', off: [], fill: false }],
+    made: Date.now(), updated: Date.now(),
+  };
+}
+
+export function blankPattern(role) {
+  if (role === 'beat') return Object.fromEntries(LANES.map(l => [l.id, EMPTY]));
+  if (role === 'bass') return EMPTY;
+  if (role === 'tune') return [EMPTY, EMPTY, EMPTY, EMPTY];
+  return null;
+}
+const VOL = { beat: 80, chords: 62, bass: 74, tune: 72, air: 45 };
+export function newBlock(role, inst) {
+  const b = { id: uid(), role, inst: inst || ROLES[role].insts[0], vol: VOL[role], mute: false, a: blankPattern(role), b: null };
+  if (role === 'chords') b.style = 'long';
+  if (role === 'tune') { b.scale = 5; b.touch = 'smooth'; }
+  if (role === 'bass') b.touch = 'smooth';
+  return b;
+}
+
+export const pat = (block, part) => (part === 'b' && block.b) || block.a;
+export const progOf = (song, part) => (part === 'b' && song.prog.b) || song.prog.a;
+// '0..5' -> [0,0,0,5]: an empty bar means the chord carries on.
+export function chordsOf(song, part) {
+  let last = 0; return [...progOf(song, part)].map(c => (c === '.' ? last : (last = +c)));
+}
+export const setAt = (s, i, c) => s.slice(0, i) + c + s.slice(i + 1);
+export const hits = s => [...s].reduce((a, c, i) => (c !== '.' && a.push(i), a), []);
+export const blockEmpty = b => {
+  if (b.role === 'air' || b.role === 'chords') return false;
+  return [b.a, b.b].every(p => !p || (typeof p === 'string' ? [p] : Object.values(p)).every(s => s === EMPTY));
+};
+export const songEmpty = s => s.blocks.every(blockEmpty);
+export const hasChorus = s => !!s.prog.b || s.blocks.some(b => b.b);
+
+// Writes to the chorus make their own copy of the verse first, so the verse is never touched.
+export function editable(block, part) {
+  if (part === 'a') return block.a;
+  if (!block.b) block.b = clone(block.a);
+  return block.b;
+}
+
+// ---------------------------------------------------------------- tidy anything loaded or received
+const clampN = (v, lo, hi, d) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
+const row16 = (s, max) => (typeof s === 'string' && s.length === 16
+  ? [...s].map(c => { const n = parseInt(c, 36); return n >= 0 && n < max ? c : '.'; }).join('') : EMPTY);
+const pick = (v, set, d) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(set, v) ? v : d);
+
+function cleanPattern(role, p) {
+  if (role === 'beat') return Object.fromEntries(LANES.map(l => {
+    const s = p && p[l.id];
+    return [l.id, typeof s === 'string' && s.length === 16 ? s.replace(/[^x]/g, '.') : EMPTY];
+  }));
+  if (role === 'bass') return row16(p, BASS_ROWS);
+  if (role === 'tune') return [0, 1, 2, 3].map(i => row16(Array.isArray(p) ? p[i] : null, TUNE_ROWS));
+  return null;
+}
+const cleanProg = (p, first) => (typeof p === 'string' && /^[0-5.]{4}$/.test(p) ? (p[0] === '.' ? '0' + p.slice(1) : p) : first);
+
+export function tidy(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = newSong(), seen = new Set();
+  if (typeof raw.id === 'string' && /^[a-z0-9]{4,24}$/.test(raw.id)) s.id = raw.id;
+  s.name = typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+  s.named = !!raw.named && !!s.name;
+  s.bpm = clampN(raw.bpm, 60, 170, 100); s.swing = clampN(raw.swing, 0, 60, 0);
+  s.mood = pick(raw.mood, MOODS, null); s.key = clampN(raw.key, 0, 11, 0);
+  s.prog = { a: cleanProg(raw.prog && raw.prog.a, '0...'), b: raw.prog && raw.prog.b ? cleanProg(raw.prog.b, null) : null };
+  s.blocks = (Array.isArray(raw.blocks) ? raw.blocks : []).slice(0, MAX_BLOCKS).map(b => {
+    if (!b || typeof b !== 'object') return null;
+    const role = pick(b.role, ROLES, null); if (!role) return null;
+    const n = newBlock(role, ROLES[role].insts.includes(b.inst) ? b.inst : undefined);
+    if (typeof b.id === 'string' && /^[a-z0-9]{1,12}$/.test(b.id) && !seen.has(b.id)) n.id = b.id;
+    seen.add(n.id);
+    n.vol = clampN(b.vol, 0, 100, n.vol); n.mute = !!b.mute;
+    if ('style' in n) n.style = pick(b.style, STYLES, 'long');
+    if ('scale' in n) n.scale = b.scale === 7 ? 7 : 5;
+    if ('touch' in n) n.touch = b.touch === 'bouncy' ? 'bouncy' : 'smooth';
+    n.a = cleanPattern(role, b.a); n.b = b.b ? cleanPattern(role, b.b) : null;
+    return n;
+  }).filter(Boolean);
+  if (!s.mood && s.blocks.some(b => b.role !== 'beat' && b.role !== 'air')) { s.mood = 'sunny'; }
+  const ids = new Set(s.blocks.map(b => b.id));
+  const parts = (Array.isArray(raw.parts) ? raw.parts : []).slice(0, MAX_PARTS)
+    .filter(p => p && pick(p.kind, PARTS, null))
+    .map(p => ({ kind: p.kind, off: (Array.isArray(p.off) ? p.off : []).filter(i => ids.has(i)), fill: !!p.fill }));
+  if (parts.length) s.parts = parts;
+  s.made = clampN(raw.made, 0, 4e12, Date.now()); s.updated = clampN(raw.updated, 0, 4e12, Date.now());
+  return s;
+}
+
+// ---------------------------------------------------------------- the shelf (kept on this device only)
+const KEY = 'musicmaker.songs', FOUND = 'musicmaker.found';
+let memory = {}; // if storage is blocked, at least last until the app closes
+const read = k => { try { return JSON.parse(localStorage.getItem(k)) ?? memory[k]; } catch { return memory[k]; } };
+const write = (k, v) => { memory[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+
+export const shelf = {
+  all() { return (read(KEY) || []).map(tidy).filter(Boolean).sort((a, b) => b.updated - a.updated); },
+  get(id) { return this.all().find(s => s.id === id) || null; },
+  put(song) {
+    const rest = this.all().filter(s => s.id !== song.id);
+    song.updated = Date.now();
+    return write(KEY, [clone(song), ...rest]);
+  },
+  drop(id) { write(KEY, this.all().filter(s => s.id !== id)); },
+};
+export const found = {
+  all() { const f = read(FOUND); return Array.isArray(f) ? f : []; },
+  add(id) { const f = this.all(); if (f.includes(id)) return false; write(FOUND, [...f, id]); return true; },
+};
+
+// ---------------------------------------------------------------- a song inside a link
+export function toLink(song) {
+  const { id, made, updated, ...rest } = song;
+  const bytes = new TextEncoder().encode(JSON.stringify(rest));
+  let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+export function fromLink(code) {
+  try {
+    if (code.length > 60000) return null;
+    const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
+    const raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    delete raw.id; const s = tidy(raw);
+    return s && s.blocks.length ? s : null;
+  } catch { return null; }
+}
+
+// ---------------------------------------------------------------- names, for when you can't think of one
+const N1 = ['Midnight', 'Purple', 'Rocket', 'Marmalade', 'Secret', 'Upside-down', 'Electric', 'Sleepy', 'Golden', 'Wobbly', 'Thunder', 'Paper', 'Lemon', 'Moonlight', 'Velvet', 'Tiny', 'Runaway', 'Starfish', 'Snowy', 'Neon'];
+const N2 = ['Parade', 'Staircase', 'Kangaroo', 'Bicycle', 'Weather', 'Giants', 'Garden', 'Disco', 'Umbrella', 'Postcard', 'Astronaut', 'Pancakes', 'Fireworks', 'Lighthouse', 'Tigers', 'Daydream', 'Elevator', 'Treehouse', 'Robots', 'Ocean'];
+export const inventName = () => `${N1[Math.floor(Math.random() * N1.length)]} ${N2[Math.floor(Math.random() * N2.length)]}`;

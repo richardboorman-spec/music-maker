@@ -1,5 +1,5 @@
-import { render } from './synth.js';
+import { render } from './render.js';
 self.onmessage = e => {
-  const { data, rate } = render(e.data);
-  self.postMessage({ key: e.data, data, rate }, [data.buffer]);
+  const { key, clip } = e.data, out = render(key, clip);
+  self.postMessage({ key, ...out }, out ? [out.data.buffer] : []);
 };

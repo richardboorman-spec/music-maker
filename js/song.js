@@ -1,5 +1,5 @@
 // What a song is, how it's kept, and how it travels between devices.
-import { MOODS, ROLES, LANES, STYLES, TUNE_ROWS, BASS_ROWS } from './theory.js';
+import { MOODS, ROLES, LANES, STYLES, SAYS, VOICES, TUNE_ROWS, BASS_ROWS } from './theory.js';
 
 /*
   song = {
@@ -12,6 +12,9 @@ import { MOODS, ROLES, LANES, STYLES, TUNE_ROWS, BASS_ROWS } from './theory.js';
     beat  { boom, crack, tick, tss, pop } each a 16 character string, 'x' = hit
     bass  16 characters, '.' or a row 0-4
     tune  four strings of 16, '.' or a row in base 36
+    voice the same as a tune, for a singer or a recorded word. For your own voice:
+          { clip, was, key, slide, peaks, words }: which recording, the speed and key it was sung at,
+          a nudge in milliseconds, its picture, and four lines of words. The sound itself is in clips.js.
 */
 export const EMPTY = '.'.repeat(16);
 export const MAX_BLOCKS = 8;
@@ -35,17 +38,25 @@ export function newSong() {
   };
 }
 
-export function blankPattern(role) {
+export const isTake = b => b.role === 'voice' && b.inst === 'me';
+export const isTune = b => b.role === 'tune' || (b.role === 'voice' && b.inst !== 'me');
+export const SLICES = 128; // how finely a recording's picture is drawn
+const noTake = words => ({ clip: null, was: 100, key: null, slide: 0, peaks: '', words: words || ['', '', '', ''] });
+
+export function blankPattern(role, inst) {
+  if (role === 'voice' && inst === 'me') return noTake();
   if (role === 'beat') return Object.fromEntries(LANES.map(l => [l.id, EMPTY]));
   if (role === 'bass') return EMPTY;
-  if (role === 'tune') return [EMPTY, EMPTY, EMPTY, EMPTY];
+  if (role === 'tune' || role === 'voice') return [EMPTY, EMPTY, EMPTY, EMPTY];
   return null;
 }
-const VOL = { beat: 80, chords: 62, bass: 74, tune: 72, air: 45 };
+const VOL = { beat: 80, chords: 62, bass: 74, tune: 72, voice: 80, air: 45 };
 export function newBlock(role, inst) {
-  const b = { id: uid(), role, inst: inst || ROLES[role].insts[0], vol: VOL[role], mute: false, a: blankPattern(role), b: null };
+  inst = inst || ROLES[role].insts[0];
+  const b = { id: uid(), role, inst, vol: VOL[role], mute: false, a: blankPattern(role, inst), b: null };
   if (role === 'chords') b.style = 'long';
-  if (role === 'tune') { b.scale = 5; b.touch = 'smooth'; }
+  if (isTune(b)) { b.scale = 5; b.touch = 'smooth'; }
+  if (role === 'voice') { b.fx = 'plain'; if (inst !== 'me') { b.say = 'la'; b.clip = null; } }
   if (role === 'bass') b.touch = 'smooth';
   return b;
 }
@@ -60,9 +71,11 @@ export const setAt = (s, i, c) => s.slice(0, i) + c + s.slice(i + 1);
 export const hits = s => [...s].reduce((a, c, i) => (c !== '.' && a.push(i), a), []);
 export const blockEmpty = b => {
   if (b.role === 'air' || b.role === 'chords') return false;
+  if (isTake(b)) return [b.a, b.b].every(p => !p || !p.clip);
   return [b.a, b.b].every(p => !p || (typeof p === 'string' ? [p] : Object.values(p)).every(s => s === EMPTY));
 };
-export const songEmpty = s => s.blocks.every(blockEmpty);
+export const wordsIn = p => p.words.filter(w => w).length;
+export const songEmpty = s => s.blocks.every(b => blockEmpty(b) && !(isTake(b) && [b.a, b.b].some(p => p && wordsIn(p))));
 export const hasChorus = s => !!s.prog.b || s.blocks.some(b => b.b);
 
 // Writes to the chorus make their own copy of the verse first, so the verse is never touched.
@@ -78,13 +91,20 @@ const row16 = (s, max) => (typeof s === 'string' && s.length === 16
   ? [...s].map(c => { const n = parseInt(c, 36); return n >= 0 && n < max ? c : '.'; }).join('') : EMPTY);
 const pick = (v, set, d) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(set, v) ? v : d);
 
-function cleanPattern(role, p) {
+const CLIP = /^[a-z0-9]{4,24}$/, clipId = v => (typeof v === 'string' && CLIP.test(v) ? v : null);
+export const cleanWords = w => String(w).replace(/\s+/g, ' ').trim().slice(0, 60);
+function cleanTake(p) {
+  const t = noTake([0, 1, 2, 3].map(i => (p && Array.isArray(p.words) && typeof p.words[i] === 'string' ? cleanWords(p.words[i]) : ''))), clip = p && clipId(p.clip);
+  return clip ? { ...t, clip, was: clampN(p.was, 60, 170, 100), key: clampN(p.key, 0, 11, null), slide: clampN(p.slide, -300, 300, 0), peaks: typeof p.peaks === 'string' && p.peaks.length === SLICES && /^[a-z0-9]+$/.test(p.peaks) ? p.peaks : '0'.repeat(SLICES) } : t;
+}
+function cleanPattern(role, p, inst) {
+  if (role === 'voice' && inst === 'me') return cleanTake(p);
   if (role === 'beat') return Object.fromEntries(LANES.map(l => {
     const s = p && p[l.id];
     return [l.id, typeof s === 'string' && s.length === 16 ? s.replace(/[^x]/g, '.') : EMPTY];
   }));
   if (role === 'bass') return row16(p, BASS_ROWS);
-  if (role === 'tune') return [0, 1, 2, 3].map(i => row16(Array.isArray(p) ? p[i] : null, TUNE_ROWS));
+  if (role === 'tune' || role === 'voice') return [0, 1, 2, 3].map(i => row16(Array.isArray(p) ? p[i] : null, TUNE_ROWS));
   return null;
 }
 const cleanProg = (p, first) => (typeof p === 'string' && /^[0-5.]{4}$/.test(p) ? (p[0] === '.' ? '0' + p.slice(1) : p) : first);
@@ -108,10 +128,12 @@ export function tidy(raw) {
     if ('style' in n) n.style = pick(b.style, STYLES, 'long');
     if ('scale' in n) n.scale = b.scale === 7 ? 7 : 5;
     if ('touch' in n) n.touch = b.touch === 'bouncy' ? 'bouncy' : 'smooth';
-    n.a = cleanPattern(role, b.a); n.b = b.b ? cleanPattern(role, b.b) : null;
+    if ('fx' in n) n.fx = pick(b.fx, VOICES, 'plain');
+    if ('say' in n) { n.say = pick(b.say, SAYS, 'la'); n.clip = clipId(b.clip); }
+    n.a = cleanPattern(role, b.a, n.inst); n.b = b.b ? cleanPattern(role, b.b, n.inst) : null;
     return n;
   }).filter(Boolean);
-  if (!s.mood && s.blocks.some(b => b.role !== 'beat' && b.role !== 'air')) { s.mood = 'sunny'; }
+  if (!s.mood && s.blocks.some(b => b.role !== 'beat' && b.role !== 'air' && !isTake(b))) { s.mood = 'sunny'; }
   const ids = new Set(s.blocks.map(b => b.id));
   const parts = (Array.isArray(raw.parts) ? raw.parts : []).slice(0, MAX_PARTS)
     .filter(p => p && pick(p.kind, PARTS, null))
@@ -142,9 +164,19 @@ export const found = {
   add(id) { const f = this.all(); if (f.includes(id)) return false; write(FOUND, [...f, id]); return true; },
 };
 
+export const prefs = { get(k, d) { return (read('musicmaker.prefs') || {})[k] ?? d; }, set(k, v) { write('musicmaker.prefs', { ...read('musicmaker.prefs'), [k]: v }); } };
+// Which recordings do songs still need?
+export const clipsIn = songs => new Set(songs.flatMap(s => s.blocks.flatMap(b => (isTake(b) ? [b.a, b.b].map(p => p && p.clip) : [b.clip]))).filter(Boolean));
+
 // ---------------------------------------------------------------- a song inside a link
+// Your voice stays behind: a link holds the words and the notes, for someone else to sing.
+function silent(song) {
+  const s = clone(song);
+  for (const b of s.blocks) { if ('clip' in b) b.clip = null; if (isTake(b)) { b.a = noTake(b.a.words); if (b.b) b.b = noTake(b.b.words); } }
+  return s;
+}
 export function toLink(song) {
-  const { id, made, updated, ...rest } = song;
+  const { id, made, updated, ...rest } = silent(song);
   const bytes = new TextEncoder().encode(JSON.stringify(rest));
   let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -155,7 +187,7 @@ export function fromLink(code) {
     const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
     const raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
     delete raw.id; const s = tidy(raw);
-    return s && s.blocks.length ? s : null;
+    return s && s.blocks.length ? silent(s) : null;
   } catch { return null; }
 }
 

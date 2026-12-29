@@ -37,6 +37,17 @@ export function bassIdea(song, part) {
   return steps([...at], i => String(i === 0 ? 0 : i === 8 ? one([0, 0, 2]) : one(flavour)));
 }
 
+// Somewhere to start. Every one is meant to be crossed out and improved.
+const LINES = {
+  sunny: [['Shoes on the wrong feet', 'Dancing down the whole street', 'Nothing that we have to do', 'Only me and only you'], ['Jam on the ceiling', 'What a funny feeling', 'Open every window wide', 'Let the morning come inside']],
+  dreamy: [['Paper boats and pillow seas', 'Floating anywhere we please', 'Count the clouds and close your eyes', 'Sail across the sleepy skies'], ['Slow the clock and dim the light', 'Save a little of tonight', 'Hold it like a falling star', 'Keep it safe, wherever you are']],
+  brave: [['Mountains look so small from here', 'Pack your bag and leave your fear', 'If you fall then try again', 'One more step and count to ten'], ['Here we come, we’re not too late', 'Open up the garden gate', 'Shout it till the windows shake', 'Look at all the noise we make']],
+  groovy: [['Two left feet and I don’t care', 'Got the disco in my hair', 'Kitchen floor is all I need', 'Turn it up and follow me'], ['Hey you, in the squeaky shoes', 'Come and shake away the blues', 'Clap your hands and tap your toe', 'Everybody ready? Go!']],
+  moonlit: [['Street lights hum and foxes creep', 'All the grown-ups fast asleep', 'Me and you and one bright moon', 'Morning always comes too soon'], ['I can see your window glow', 'Tell me everything you know', 'Whisper so the stars can’t hear', 'Stay a little longer here']],
+  spooky: [['Something’s tapping on the door', 'Something’s creaking on the floor', 'If you hear it, don’t look round', 'Tiptoe out without a sound'], ['Midnight in the empty hall', 'Shadows dancing on the wall', 'Don’t be frightened, come and see', 'It’s only my old cat and me']],
+};
+export function wordsIdea(song, now) { const all = song.mood ? LINES[song.mood] : LINES.groovy, rest = all.filter(w => w.join() !== now.join()); return [...one(rest)]; }
+
 export function tuneIdea(song, block, part) {
   const chords = chordsOf(song, part), per = block.scale;
   const fits = (r, bar) => rowFitsChord(song.mood, song.key, block.scale, r, chords[bar]);

@@ -9,19 +9,21 @@ export const LANES = [
 ];
 
 export const ROLES = {
-  beat:   { name: 'Beat',   line: 'What makes you move',   insts: ['band', 'boombox', 'dusty', 'kitchen'] },
+  beat:   { name: 'Beat',   line: 'What makes you move',   insts: ['band', 'boombox', 'dusty', 'kitchen', 'mouth'] },
   chords: { name: 'Chords', line: 'What makes you feel',   insts: ['piano', 'softkeys', 'guitar', 'strings', 'choir'] },
   bass:   { name: 'Bass',   line: 'What holds it together', insts: ['deep', 'upright', 'rubber'] },
   tune:   { name: 'Tune',   line: 'What gets stuck in your head', insts: ['musicbox', 'marimba', 'flute', 'synth', 'piano', 'guitar', 'choir'] },
+  voice:  { name: 'Voice',  line: 'The part only you can add', insts: ['me', 'word', 'high', 'low', 'crowd', 'bot'] },
   air:    { name: 'Air',    line: 'Where the song lives',  insts: ['rain', 'waves', 'crackle', 'night', 'birds'] },
 };
-export const ORDER = ['beat', 'chords', 'bass', 'tune', 'air'];
+export const ORDER = ['beat', 'chords', 'bass', 'tune', 'voice', 'air'];
 
 export const INST = {
   band:     { name: 'Band kit' },
   boombox:  { name: 'Boombox' },
   dusty:    { name: 'Dusty kit' },
   kitchen:  { name: 'Kitchen' },
+  mouth:    { name: 'Beatbox' },
   piano:    { name: 'Piano',      sustain: false },
   softkeys: { name: 'Soft keys',  sustain: false },
   guitar:   { name: 'Guitar',     sustain: false },
@@ -34,11 +36,36 @@ export const INST = {
   marimba:  { name: 'Marimba',    sustain: false },
   flute:    { name: 'Flute',      sustain: true, up: 12 },
   synth:    { name: 'Synth',      sustain: true },
+  me:       { name: 'My voice',    line: 'Sing or rap along with your song' },
+  word:     { name: 'Sing a word', line: 'Record one word, then play it as a tune', sustain: true },
+  high:     { name: 'High singer', sustain: true },
+  low:      { name: 'Low singer',  sustain: true, up: -12 },
+  crowd:    { name: 'Crowd',       sustain: true },
+  bot:      { name: 'Robot',       sustain: true, up: -12 },
   rain:     { name: 'Rain' },
   waves:    { name: 'Waves' },
   crackle:  { name: 'Old record' },
   night:    { name: 'Night' },
   birds:    { name: 'Birds' },
+};
+
+// What singers can sing. They work through the list, starting again every bar.
+export const SAYS = {
+  la:  { name: 'La la',    say: ['la'] },
+  doo: { name: 'Doo be',   say: ['doo', 'be'] },
+  ooh: { name: 'Ooh',      say: ['ooh'] },
+  aah: { name: 'Aah',      say: ['aah'] },
+  na:  { name: 'Na hey', say: ['na', 'na', 'hey'] },
+  oh:  { name: 'Whoa oh',  say: ['woh', 'oh'] },
+};
+// What can be done to a recording. The first four also work on a single word.
+export const VOICES = {
+  plain: { name: 'Plain',  word: 'just you' },
+  robot: { name: 'Robot',  word: 'one note' },
+  giant: { name: 'Giant',  word: 'low' },
+  mouse: { name: 'Mouse',  word: 'high' },
+  tuned: { name: 'Tuned',  word: 'on the note' },
+  trio:  { name: 'Trio',   word: 'harmony' },
 };
 
 // Chord shapes, in semitones from the chord's own root.

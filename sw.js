@@ -1,7 +1,7 @@
 // Makes the app work without internet. Fresh files when there's a connection, saved ones when there isn't.
-const CACHE = 'musicmaker-v1';
+const CACHE = 'musicmaker-v2';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'fonts/gabarito.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  ...['app', 'ui', 'art', 'engine', 'guide', 'ideas', 'song', 'synth', 'synth-worker', 'theory'].map(f => `js/${f}.js`)];
+  ...['app', 'ui', 'art', 'clips', 'engine', 'guide', 'ideas', 'mic', 'mic-worklet', 'render', 'song', 'synth', 'synth-worker', 'theory', 'voice'].map(f => `js/${f}.js`)];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

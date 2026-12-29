@@ -1,9 +1,12 @@
-import { LANES, ROLES, ORDER, INST, MOODS, MOOD_ORDER, STYLES, TUNE_ROWS, BASS_ROWS, BASS_NAMES, chordName, keyName, tuneNote, tuneName, bassNote, isHomeRow, rowFitsChord, convertRow, tempoWord } from './theory.js';
-import { EMPTY, PARTS, MAX_BLOCKS, MAX_PARTS, newSong, newBlock, blankPattern, pat, progOf, chordsOf, setAt, hits, blockEmpty, songEmpty, hasChorus, editable, clone, tidy, uid, shelf, found, toLink, fromLink, inventName } from './song.js';
-import { beatIdea, chordIdea, bassIdea, tuneIdea } from './ideas.js';
-import { beatNudge, chordNudge, bassNudge, tuneNudge, studioNudge, songNudge, nextPart, restFor, DISCOVERIES, newlyTrue } from './guide.js';
+import { LANES, ROLES, ORDER, INST, SAYS, VOICES, MOODS, MOOD_ORDER, STYLES, TUNE_ROWS, BASS_ROWS, BASS_NAMES, chordName, keyName, tuneNote, tuneName, bassNote, isHomeRow, rowFitsChord, convertRow, tempoWord } from './theory.js';
+import { EMPTY, PARTS, MAX_BLOCKS, MAX_PARTS, newSong, newBlock, blankPattern, pat, progOf, chordsOf, setAt, hits, blockEmpty, songEmpty, hasChorus, editable, clone, tidy, uid, isTake, isTune, wordsIn, cleanWords, SLICES, shelf, found, prefs, clipsIn, toLink, fromLink, inventName } from './song.js';
+import { beatIdea, chordIdea, bassIdea, tuneIdea, wordsIdea } from './ideas.js';
+import { beatNudge, chordNudge, bassNudge, tuneNudge, takeNudge, studioNudge, songNudge, nextPart, restFor, DISCOVERIES, newlyTrue } from './guide.js';
 import { Engine, LOOP, songSteps, songSeconds } from './engine.js';
-import { SHAPE, LANE_ICON, ICON, ringShape, tileArt, cover, picture, styleIcon } from './art.js';
+import { HEAD, TAIL, VOICE_RATE, resample, hearClicks, trim, outline } from './voice.js';
+import { clips } from './clips.js';
+import { listen } from './mic.js';
+import { SHAPE, LANE_ICON, ICON, ringShape, tileArt, cover, picture, styleIcon, voiceIcon } from './art.js';
 import { el, icon, pop, calm, sheet, closeSheet, sheetOpen, confirmSheet, toast, slider, choice, paintable } from './ui.js';
 
 const root = document.getElementById('app');
@@ -22,18 +25,18 @@ function touch({ redraw = true, remember } = {}) {
 // Every change goes through here, so every change can be undone.
 function change(fn, opts = {}) { const before = JSON.stringify(song); fn(song); if (JSON.stringify(song) !== before) touch({ ...opts, remember: before }); }
 function goBack() {
-  const s = undo.pop(); if (!s) return;
+  if (taping) return; const s = undo.pop(); if (!s) return;
   song = tidy(JSON.parse(s)); clearTimeout(saveSoon); saveSoon = setTimeout(save, 250); engine.prepare();
   if (view.block && !blockOf(view.block)) return go('studio');
   render();
 }
 // Discoveries borrow the nudge's space for a few seconds, one at a time, and only when
 // they're about what's on screen. They never cover a button.
-const ABOUT = { beat: ['downbeat', 'backbeat', 'four', 'synco'], chords: ['major', 'minor', 'prog', 'cadence', 'arp'], bass: ['pocket', 'octave', 'staccato'], tune: ['motif', 'leap', 'staccato', 'harmony'] };
+const ABOUT = { beat: ['downbeat', 'backbeat', 'four', 'synco'], chords: ['major', 'minor', 'prog', 'cadence', 'arp'], bass: ['pocket', 'octave', 'staccato'], tune: ['motif', 'leap', 'staccato', 'harmony'], voice: ['lyrics', 'rhyme', 'scat', 'overdub', 'harmony', 'motif', 'leap'] };
 let finding = null, looking = 0; const deeds = new Set();
 function discover(...ids) { ids.forEach(i => deeds.add(i)); clearTimeout(looking); looking = setTimeout(lookForFinds, 1100); }
 function lookForFinds() {
-  if (guest || !song || finding) return;
+  if (guest || !song || finding || taping) { if (taping) looking = setTimeout(lookForFinds, 1200); return; }
   if (sheetOpen() || !root.querySelector('.nudge') || view.name === 'feel') { looking = setTimeout(lookForFinds, 1200); return; }
   const have = found.all(), role = view.name === 'editor' && blockOf(view.block) && blockOf(view.block).role;
   const id = [...deeds, ...newlyTrue(song, have)].find(i => !have.includes(i) && (deeds.has(i) || !role || (ABOUT[role] || []).includes(i)));
@@ -43,7 +46,7 @@ function lookForFinds() {
 function endFind() { if (!finding) return; clearTimeout(finding.until); finding = null; if (live.refresh) live.refresh(); clearTimeout(looking); looking = setTimeout(lookForFinds, 4000); }
 
 // ================================================================ getting about
-function go(name, opts = {}) { closeSheet(); preview = null; view = { name, ...opts }; if (name !== 'home') arm(); render(); window.scrollTo(0, 0); }
+function go(name, opts = {}) { if (taping) taping.cancel(); closeSheet(); preview = null; view = { name, ...opts }; if (name !== 'home') arm(); render(); window.scrollTo(0, 0); }
 let armed = false;
 function arm() { if (armed) return; try { history.pushState({ mm: 1 }, ''); armed = true; } catch { /* not allowed in some embeds */ } }
 window.addEventListener('popstate', () => { armed = false; if (view.name === 'home' && !sheetOpen()) return; if (sheetOpen()) closeSheet(); else up(); if (view.name !== 'home') arm(); });
@@ -69,24 +72,24 @@ function play(mode, from = 0) { engine.play(mode, part, from); stayAwake(true); 
 function halt() { engine.stop(); stayAwake(false); playLooks(); if (live.still) live.still(); }
 engine.onend = () => { stayAwake(false); playLooks(); if (live.still) live.still(); if (live.ended) live.ended(); };
 const modeHere = () => (view.name === 'listen' || (view.name === 'studio' && view.tab === 'song') ? 'song' : 'loop');
-function toggle() { if (engine.playing) halt(); else play(modeHere(), view.cue || 0); }
+function toggle() { if (taping) return taping.stop(); if (engine.playing) halt(); else play(modeHere(), view.cue || 0); }
 function playLooks() { root.classList.toggle('playing', engine.playing); root.querySelectorAll('.play').forEach(b => { b.innerHTML = engine.playing ? ICON.stop : ICON.play; b.setAttribute('aria-label', engine.playing ? 'Stop' : 'Play'); }); }
 const playButton = (cls = '') => el('button', { cls: `play ${cls}`, 'aria-label': 'Play', onclick: toggle, html: ICON.play });
 // Adding something while it's quiet? Start the music so you can hear it in place.
-const startIfQuiet = () => { if (!engine.playing) play('loop'); };
+const startIfQuiet = () => { if (!engine.playing && !taping) play('loop'); };
 (function frame() {
   const now = engine.look((id, info, ev) => { if (live.hit) live.hit(id, info, ev); });
   if (now && live.frame) live.frame(now);
   requestAnimationFrame(frame);
 })();
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (engine.playing) halt(); clearTimeout(saveSoon); save(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (taping && !taping.asking) taping.cancel(); if (engine.playing) halt(); clearTimeout(saveSoon); save(); } });
 window.addEventListener('pagehide', save);
 // Phones disagree about which part of a touch is allowed to start sound, so try them all.
 for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(ev, () => { if (engine.ctx && engine.ctx.state !== 'running') engine.wake(); }, true);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && sheetOpen()) return closeSheet();
   if (e.key === ' ' && !/INPUT|TEXTAREA|BUTTON/.test(e.target.tagName) && song) { e.preventDefault(); toggle(); }
-  if (e.key === 'z' && (e.ctrlKey || e.metaKey) && song) { e.preventDefault(); goBack(); }
+  if (e.key === 'z' && (e.ctrlKey || e.metaKey) && song && !taping) { e.preventDefault(); goBack(); }
 });
 
 // Tiles that dance
@@ -159,8 +162,8 @@ SCREENS.found = () => {
   const have = found.all(), left = DISCOVERIES.filter(d => !have.includes(d.id)).length;
   return el('main', { cls: 'screen found-page' }, el('header', { cls: 'top' }, roundBtn('back', 'Back', () => go('home')), el('h1', {}, 'Discoveries')),
     el('p', { cls: 'lede' }, 'You find these by making music, not by reading about it.'),
-    have.length > 0 && el('div', { cls: 'finds' }, DISCOVERIES.map((d, i) => have.includes(d.id) && el('div', { cls: `find ${ORDER[i % 5]}` }, el('span', { cls: 'find-shape', html: SHAPE[ORDER[i % 5]] }), el('b', {}, d.word), el('p', {}, d.about)))),
-    left > 0 && el('h2', {}, `${left} still hiding`), el('div', { cls: 'hiding', 'aria-hidden': 'true' }, DISCOVERIES.map((d, i) => !have.includes(d.id) && el('span', { html: SHAPE[ORDER[i % 5]] }))));
+    have.length > 0 && el('div', { cls: 'finds' }, DISCOVERIES.map((d, i) => have.includes(d.id) && el('div', { cls: `find ${ORDER[i % ORDER.length]}` }, el('span', { cls: 'find-shape', html: SHAPE[ORDER[i % ORDER.length]] }), el('b', {}, d.word), el('p', {}, d.about)))),
+    left > 0 && el('h2', {}, `${left} still hiding`), el('div', { cls: 'hiding', 'aria-hidden': 'true' }, DISCOVERIES.map((d, i) => !have.includes(d.id) && el('span', { html: SHAPE[ORDER[i % ORDER.length]] }))));
 };
 
 // ================================================================ the studio
@@ -208,27 +211,28 @@ function addSheet() {
 // Pick an instrument, either for a new block or to swap the voice of one you have.
 function soundSheet(role, block) {
   let chosen = block ? block.inst : null;
-  const grid = el('div', { cls: 'sounds' });
+  const grids = (role !== 'voice' ? [['', ROLES[role].insts]] : block ? [['', ROLES.voice.insts.filter(i => i !== 'me')]] : [['Your own voice', ['me', 'word']], ['Or borrow a singer', ['high', 'low', 'crowd', 'bot']]]).map(([t, ids]) => [t, ids, el('div', { cls: `sounds ${ids[0] === 'me' ? 'pair' : ''}` })]);
   const audition = inst => {
     engine.wake(); const b = block || { ...newBlock(role, inst), id: `try${inst}` }; const s = preview || song;
     if (role === 'beat') [['boom', 0], ['tick', 180], ['crack', 360], ['tick', 540]].forEach(([l, t]) => setTimeout(() => engine.tapDrum(b, l), t));
     else if (role === 'chords') engine.tapChord(b, 0, 1.3);
     else if (role === 'bass') [0, 2, 4].forEach((r, k) => setTimeout(() => engine.tapNote(b, bassNote(s.mood, s.key, 0, r), 0.3), k * 230));
-    else if (role === 'tune') [0, 2, 3, 5].forEach((r, k) => setTimeout(() => engine.tapNote(b, tuneNote(s.mood, s.key, 5, r), 0.28), k * 170));
+    else if (isTune(b)) [0, 2, 3, 5].forEach((r, k) => setTimeout(() => engine.tapNote(b, tuneNote(s.mood, s.key, 5, r), 0.28), k * 170));
   };
-  const draw = () => grid.replaceChildren(...ROLES[role].insts.map(id => el('button', { cls: `sound ${role}`, 'aria-pressed': String(id === chosen), onclick: () => {
+  const quiet = id => role === 'air' || id === 'me' || (id === 'word' && !(block && block.clip));
+  const draw = () => grids.forEach(([, ids, grid]) => grid.replaceChildren(...ids.map(id => el('button', { cls: `sound ${role}`, 'aria-pressed': String(id === chosen), onclick: () => {
     chosen = id;
     if (block) { const was = block.inst; change(() => { block.inst = id; }); if (was !== id) discover('timbre'); }
-    if (!(block && engine.playing) && role !== 'air') audition(id);
+    if (!(block && engine.playing) && !quiet(id)) audition(id);
     draw(); addBtn.disabled = false;
-  } }, el('span', { html: picture(id) }), el('b', {}, INST[id].name))));
+  } }, el('span', { html: picture(id) }), el('b', {}, INST[id].name), role === 'voice' && !block && INST[id].line && el('small', {}, INST[id].line)))));
   const addBtn = el('button', { cls: 'pill strong big', disabled: !chosen, onclick: () => {
     if (block) return closeSheet();
-    if (role !== 'beat' && role !== 'air' && !song.mood) { song.mood = 'sunny'; song.key = MOODS.sunny.key; }
+    if (role !== 'beat' && role !== 'air' && chosen !== 'me' && !song.mood) { song.mood = 'sunny'; song.key = MOODS.sunny.key; }
     const b = newBlock(role, chosen); change(s => { s.blocks.push(b); }, { redraw: false });
     if (role === 'air') { startIfQuiet(); go('studio'); } else go('editor', { block: b.id });
   } }, block ? 'Done' : `Add ${ROLES[role].name.toLowerCase()}`);
-  draw(); sheet(block ? 'Change the sound' : `Pick a ${ROLES[role].name.toLowerCase()} sound`.replace('a air', 'an air'), [grid, el('div', { cls: 'row end' }, addBtn)], { onclose: () => { if (!block && engine.rig) ROLES[role].insts.forEach(i => setTimeout(() => engine.rig.drop(`try${i}`), 2500)); } });
+  draw(); sheet(block ? 'Change the sound' : role === 'voice' ? 'Who’s singing?' : `Pick a ${ROLES[role].name.toLowerCase()} sound`.replace('a air', 'an air'), [grids.map(([t, , g]) => (t ? el('div', { cls: 'field' }, el('b', {}, t), g) : g)), el('div', { cls: 'row end' }, addBtn)], { onclose: () => { if (!block && engine.rig) ROLES[role].insts.forEach(i => setTimeout(() => engine.rig.drop(`try${i}`), 2500)); } });
 }
 
 function speedSheet() {
@@ -289,26 +293,29 @@ const moodArt = id => `<svg viewBox="0 0 100 100" preserveAspectRatio="xMaxYMax 
 SCREENS.editor = () => {
   const b = blockOf(view.block); if (!b) { view = { name: 'studio' }; return SCREENS.studio(); }
   const nudge = nudgeBox(), stage = el('div', { cls: 'stage' }), tools = el('div', { cls: 'tools' }), switches = el('div', { cls: 'switches' }, partSwitch());
-  const page = el('main', { cls: `screen editor ed-${b.role}` },
+  const mine = isTake(b), face = () => (mine ? wordsSheet() : soundSheet(b.role, blockOf(view.block)));
+  const page = el('main', { cls: `screen editor ed-${b.role} ${mine ? 'ed-take' : isTune(b) ? 'ed-notes' : ''}` },
     el('header', { cls: 'top' }, roundBtn('back', 'Back to blocks', () => go('studio')),
-      el('button', { cls: 'title voice', onclick: () => soundSheet(b.role, blockOf(view.block)) }, el('span', { cls: `voice-pic ${b.role}`, html: picture(b.inst) }), el('span', {}, INST[b.inst].name)),
+      el('button', { cls: 'title inst', onclick: face }, el('span', { cls: `voice-pic ${b.role}`, html: picture(b.inst) }), el('span', {}, INST[b.inst].name)),
       undoBtn(), el('button', { cls: 'pill strong', onclick: () => go('studio') }, 'Done')),
     nudge, switches, stage, tools,
-    el('footer', { cls: 'dock' }, dockBtn('sound', 'Sound', () => soundSheet(b.role, blockOf(view.block))),
+    el('footer', { cls: 'dock' }, mine ? dockBtn('words', 'Words', face) : dockBtn('sound', 'Sound', face),
       b.role !== 'air' ? dockBtn('idea', 'Idea', () => idea(blockOf(view.block))) : el('span'),
       playButton(), dockBtn('speed', 'Speed', speedSheet), dockBtn('tweak', 'More', () => tweakSheet(blockOf(view.block)))));
-  const make = { beat: beatEditor, chords: chordEditor, bass: bassEditor, tune: tuneEditor, air: airEditor }[b.role];
+  const make = { beat: beatEditor, chords: chordEditor, bass: bassEditor, tune: tuneEditor, voice: mine ? takeEditor : tuneEditor, air: airEditor }[b.role];
   const redraw = make(stage, tools, nudge, switches);
-  const pic = page.querySelector('.voice-pic'), nm = page.querySelector('.voice > span:last-child');
+  const pic = page.querySelector('.voice-pic'), nm = page.querySelector('.inst > span:last-child');
   live.refresh = () => { const x = blockOf(view.block); if (!x) return; pic.innerHTML = picture(x.inst); nm.textContent = INST[x.inst].name; redraw(x); };
   return page;
 };
 function idea(b) {
+  if (taping) return;
+  if (isTake(b)) return change(() => writeWords(b, wordsIdea(song, pat(b, part).words)));
   change(s => {
     if (b.role === 'beat') { const p = beatIdea(); if (part === 'b') b.b = p; else b.a = p; }
     if (b.role === 'chords') { const p = chordIdea(s); if (part === 'b') s.prog.b = p; else s.prog.a = p; }
     if (b.role === 'bass') { const p = bassIdea(s, part); if (part === 'b') b.b = p; else b.a = p; }
-    if (b.role === 'tune') { const p = tuneIdea(s, b, part); if (part === 'b') b.b = p; else b.a = p; }
+    if (isTune(b)) { const p = tuneIdea(s, b, part); if (part === 'b') b.b = p; else b.a = p; }
   });
   startIfQuiet();
 }
@@ -316,14 +323,15 @@ function tweakSheet(b) {
   let before = JSON.stringify(song);
   const later = done => { if (!done) return; undo.push(before); before = JSON.stringify(song); touch({ redraw: false }); };
   const items = [slider('Loudness', b.vol, 0, 100, (v, done) => { b.vol = v; if (engine.rig && engine.rig.chains.has(b.id)) engine.rig.chain(b, song); later(done); }, v => (v < 1 ? 'Silent' : v < 40 ? 'Quiet' : v < 75 ? 'Middle' : 'Loud'), ['Quiet', 'Loud'])];
+  if (isTake(b) && pat(b, part).clip) items.push(slider('Timing', pat(b, part).slide, -300, 300, (v, done) => { pat(b, part).slide = Math.abs(v) < 12 ? 0 : v; if (done) prefs.set('slide', pat(b, part).slide); later(done); }, v => (Math.abs(v) < 12 ? 'As you sang it' : `${Math.abs(v)} ms ${v < 0 ? 'earlier' : 'later'}`), ['Earlier', 'Later']));
   if ('touch' in b) items.push(el('div', { cls: 'field' }, el('b', {}, 'Touch'), choice([['smooth', 'Smooth'], ['bouncy', 'Bouncy']], b.touch, v => change(() => { b.touch = v; }), 'Touch')));
   if ('scale' in b) items.push(el('div', { cls: 'field' }, el('b', {}, 'Notes to choose from'), choice([['5', '5, always friendly'], ['7', '7, more colours']], String(b.scale), v => change(() => {
     const to = +v; for (const k of ['a', 'b']) if (b[k]) b[k] = b[k].map(s => [...s].map(c => (c === '.' ? c : convertRow(song.mood, b.scale, to, parseInt(c, 36)).toString(36))).join('')); b.scale = to;
   }), 'Notes')));
-  if (b.role === 'bass' || b.role === 'tune') items.push(el('div', { cls: 'field' }, el('b', {}, 'Steps in a bar'), choice([['8', '8'], ['16', '16, for fast fingers']], fine ? '16' : '8', v => { fine = v === '16'; render(); }, 'Steps')));
+  if (b.role === 'bass' || isTune(b)) items.push(el('div', { cls: 'field' }, el('b', {}, 'Steps in a bar'), choice([['8', '8'], ['16', '16, for fast fingers']], fine ? '16' : '8', v => { fine = v === '16'; render(); }, 'Steps')));
   items.push(el('div', { cls: 'items' },
     part === 'b' && (b.role === 'chords' ? song.prog.b : b.b) && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords') s.prog.b = null; else b.b = null; }); closeSheet(); } }, icon('copy'), 'Go back to the verse version'),
-    b.role !== 'air' && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords') { if (part === 'b') s.prog.b = '0...'; else s.prog.a = '0...'; } else if (part === 'b') b.b = blankPattern(b.role); else b.a = blankPattern(b.role); }); closeSheet(); } }, icon('close'), 'Rub it all out'),
+    b.role !== 'air' && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords') { if (part === 'b') s.prog.b = '0...'; else s.prog.a = '0...'; } else if (part === 'b') b.b = blankPattern(b.role, b.inst); else b.a = blankPattern(b.role, b.inst); }); closeSheet(); } }, icon('close'), 'Rub it all out'),
     el('button', { cls: 'item danger', onclick: () => { change(s => { s.blocks = s.blocks.filter(x => x.id !== b.id); s.parts.forEach(p => { p.off = p.off.filter(i => i !== b.id); }); }, { redraw: false }); if (engine.rig) engine.rig.drop(b.id); if (!song.blocks.length) halt(); go('studio'); } }, icon('bin'), 'Remove this block')));
   sheet(INST[b.inst].name, items);
 }
@@ -492,7 +500,7 @@ function tuneEditor(stage, tools, nudge, switches) {
   const tabs = el('div', { cls: 'bartabs' }), bell = el('div', { cls: 'keys' }), holder = el('div', { cls: 'gridwrap' });
   const recBtn = el('button', { cls: 'pill quiet rec', 'aria-label': 'Record', 'aria-pressed': 'false', onclick: () => { recording = !recording; recBtn.setAttribute('aria-pressed', String(recording)); if (recording) startIfQuiet(); } }, icon('rec'), el('span', {}, 'Record'));
   const mode = choice([['draw', 'Draw', icon('draw')], ['play', 'Play', icon('keys')]], hands, v => { hands = v; recording = false; layout(); live.refresh(); }, 'Draw or play');
-  stage.append(tabs, holder); switches.append(mode); tools.append(recBtn);
+  const voices = me().role === 'voice' ? singerTools() : null; stage.append(tabs, holder); switches.append(mode); tools.append(...(voices ? [voices.box] : []), recBtn);
   const layout = () => { holder.replaceChildren(hands === 'draw' ? g.field : bell); recBtn.hidden = hands === 'draw'; recBtn.setAttribute('aria-pressed', 'false'); };
   const strike = (r, node) => {
     const b = me(); engine.tapNote(b, tuneNote(song.mood, song.key, b.scale, r), 0.45); pop(node, 0.94, 180);
@@ -510,7 +518,136 @@ function tuneEditor(stage, tools, nudge, switches) {
     const p = pat(b, part), tip = tuneNudge(song, b, part, tuneBar); g.draw(); if (hands === 'play') drawKeys();
     tabs.replaceChildren(...[0, 1, 2, 3].map(i => el('button', { 'aria-pressed': String(i >= tuneBar && i < tuneBar + bars), 'aria-label': `Bar ${i + 1}`, onclick: () => { tuneBar = i - (i % bars); live.refresh(); } },
       el('span', { cls: 'mini' }, hits(p[i]).map(s => el('i', { style: `left:${s / 16 * 100}%;bottom:${parseInt(p[i][s], 36) / TUNE_ROWS * 100}%` }))), el('small', {}, `${i + 1} · ${chordName(song.mood, song.key, chords()[i])}`)))); cur();
-    setNudge(nudge, tip, tip.act ? el('button', { cls: 'pill strong', onclick: () => { change(() => { const q = editable(b, part); q[tip.act.to] = q[tip.act.from]; }); tuneBar = tip.act.to - (tip.act.to % bars); live.refresh(); startIfQuiet(); } }, tip.act.label) : null);
+    if (voices) voices.draw(b, tip); setNudge(nudge, tip, tip.act ? el('button', { cls: 'pill strong', onclick: () => { change(() => { const q = editable(b, part); q[tip.act.to] = q[tip.act.from]; }); tuneBar = tip.act.to - (tip.act.to % bars); live.refresh(); startIfQuiet(); } }, tip.act.label) : null);
+  };
+}
+
+// What a singer sings, or the word you've recorded for the tune.
+function singerTools() {
+  const says = el('div', { cls: 'says' }), box = el('div', { cls: 'singer' }); let state = 'idle';
+  const draw = (b, tip) => {
+    if (b.inst !== 'word') { says.replaceChildren(...Object.entries(SAYS).map(([id, s]) => el('button', { cls: 'say', 'aria-pressed': String(b.say === id), onclick: () => { change(() => { b.say = id; }); if (!engine.playing) { engine.said = 0; [0, 1, 2].forEach(k => setTimeout(() => engine.tapNote(b, tuneNote(song.mood, song.key, b.scale, 4), 0.28), k * 260)); } } }, s.name))); return box.replaceChildren(says); }
+    const rec = el('button', { cls: `pill strong sing ${tip.word && state === 'idle' ? 'wanted' : ''} ${state === 'on' ? 'live' : ''}`, onclick: () => (taping ? taping.stop() : recordWord(b, s => { state = s; if (live.refresh) live.refresh(); }, box)) }, icon(state === 'on' ? 'stop' : 'mic'), el('span', {}, { idle: b.clip ? 'New word' : 'Record a word', asking: 'Getting ready…', on: 'Sing it now!', thinking: 'One moment…' }[state]));
+    says.replaceChildren(...['plain', 'robot', 'giant', 'mouse'].map(id => el('button', { cls: 'say', 'aria-pressed': String(b.fx === id), disabled: !b.clip, onclick: () => { change(() => { b.fx = id; }); startIfQuiet(); } }, VOICES[id].name)));
+    box.replaceChildren(rec, says);
+  };
+  return { box, draw };
+}
+
+// ---------------------------------------------------------------- your own voice
+let taping = null; // while the microphone is open: { stop, cancel, asking }
+function micTrouble(e) {
+  const no = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError'), none = e && e.name === 'NotFoundError';
+  sheet(none ? 'No microphone here' : 'I can’t hear you yet', [
+    el('p', {}, none ? 'This device or browser doesn’t have a microphone Music Maker can use.' : no ? 'Music Maker needs your OK to use the microphone. If you’ve just said yes, try again. If not, allow the microphone for this page in your browser’s settings. On a child’s tablet, a grown-up may need to do it.' : 'Something else may be using the microphone. Close other apps and try again.'),
+    el('p', {}, 'You can always borrow a singer instead. They don’t need a microphone.'),
+    el('div', { cls: 'row end' }, el('button', { cls: 'pill', onclick: closeSheet }, 'OK'), song.blocks.length < MAX_BLOCKS && el('button', { cls: 'pill strong', onclick: () => soundSheet('voice') }, 'Borrow a singer'))]);
+}
+const toPcm = x => Int16Array.from(x, v => Math.max(-1, Math.min(1, v)) * 32767);
+async function keepClip(x) {
+  const id = uid() + uid(); if (!await clips.put(id, toPcm(x)) && !keepClip.told) { keepClip.told = true; toast('This device won’t let recordings be saved. They’ll last until you close the app.', 6000); }
+  return id;
+}
+
+// Count in, go round once with the band, and keep what was sung.
+async function recordTake(b, ui) {
+  const phones = prefs.get('ears', 'speaker') === 'phones', here = part, job = taping = { asking: true }; let ear = null, zero = 0, sps = 0, over = false;
+  const end = () => { over = true; if (taping === job) taping = null; if (ear) ear.close(); };
+  job.cancel = () => { if (over) return; end(); if (engine.playing) halt(); ui('idle'); };
+  job.stop = () => { if (!over && !job.asking) finish(engine.ctx.currentTime); };
+  if (engine.playing) halt(); ui('asking'); const ctx = engine.wake(), was = song.bpm, key = song.mood ? song.key : null;
+  try { ear = await listen(ctx, { phones, onlevel: (v, at) => { if (zero && !over) ui('level', v, (at - ear.lag - zero) / sps); } }); } catch (e) { if (over) return; job.cancel(); return micTrouble(e); }
+  if (over) return ear.close();
+  job.asking = false; ui('on');
+  engine.play('loop', part, 0, { without: b.id, soft: phones ? 0.9 : 0.42, onzero: (z, s) => { zero = z; sps = s; }, ondone: () => { playLooks(); finish(); } }); stayAwake(true); playLooks();
+  let finishing = false;
+  async function finish(cut) {
+    if (over || finishing) return; finishing = true; if (engine.playing) halt();
+    if (!zero || (cut && cut - zero < 0.6)) { job.cancel(); return; }
+    ui('thinking'); const sr = ctx.sampleRate, beat = sps * 4, last = Math.min(zero + LOOP * sps + TAIL, cut || Infinity);
+    await ear.until(last + 0.65); if (over) return;
+    // If the microphone could hear the count-in, we know exactly how late this device is.
+    const heard = hearClicks(ear.grab(zero - beat * 4, zero + 0.65), sr, beat); if (heard !== null) prefs.set('extra', Math.max(-0.2, Math.min(0.3, heard - ear.lag)));
+    const lag = heard !== null ? heard : Math.max(0, ear.lag + prefs.get('extra', 0)), raw = ear.grab(zero + lag - HEAD, zero + lag + LOOP * sps + TAIL); end();
+    if (cut) { const z = Math.floor((cut - zero + HEAD) * sr), f = Math.floor(sr * 0.05); for (let i = Math.max(0, z - f); i < raw.length; i++) raw[i] *= Math.max(0, (z - i) / f); }
+    const x = resample(raw, sr), look = outline(x, VOICE_RATE, HEAD, LOOP * sps, SLICES);
+    if (look.top < 0.003) { ui('idle'); return toast('I couldn’t hear anything. Is something covering the microphone?', 5000); }
+    let pk = 0; for (const v of x) pk = Math.max(pk, Math.abs(v)); for (let i = 0; i < x.length; i++) x[i] *= 0.9 / pk;
+    const clip = await keepClip(x), me = song && blockOf(b.id); if (!me) return;
+    change(() => { const t = { ...(here === 'b' && !me.b ? blankPattern('voice', 'me') : pat(me, here)), clip, was, key, slide: heard !== null ? 0 : prefs.get('slide', 0), peaks: look.text }; if (here === 'b') me.b = t; else me.a = t; }); if (here === 'b' || song.blocks.filter(isTake).length > 1) discover();
+    await engine.prepare(); ui('idle'); if (view.name === 'editor' && view.block === b.id && !engine.playing && !taping) play('loop');
+  }
+}
+
+async function recordWord(b, ui, box) {
+  const job = taping = { asking: true }; let ear = null, over = false, from = 0, top = 0, since = 0;
+  const end = () => { over = true; if (taping === job) taping = null; if (ear) ear.close(); };
+  job.cancel = () => { if (!over) { end(); ui('idle'); } }; job.stop = () => { if (!job.asking) finish(); };
+  if (engine.playing) halt(); ui('asking'); const ctx = engine.wake();
+  const level = (v, at) => {
+    if (over || !from || at < from) return; box.style.setProperty('--loud', Math.min(1, v * 2.5).toFixed(2)); top = Math.max(top, v);
+    if (top > 0.03 && v < top * 0.2) { since = since || at; if (at - since > 0.4) finish(); } else since = 0; // they've finished the word
+    if (at - from > 3.5) finish();
+  };
+  try { ear = await listen(ctx, { phones: true, onlevel: level }); } catch (e) { if (over) return; job.cancel(); return micTrouble(e); }
+  if (over) return ear.close();
+  job.asking = false; from = ctx.currentTime + 0.12; ui('on');
+  async function finish() {
+    if (over) return; const raw = ear.grab(from, ctx.currentTime); end(); ui('thinking'); const x = trim(resample(raw, ctx.sampleRate), VOICE_RATE);
+    if (!x) { ui('idle'); return toast('I couldn’t hear a word. Try again, a bit louder.', 4000); }
+    const clip = await keepClip(x), me = song && blockOf(b.id); if (!me) return;
+    change(() => { me.clip = clip; }); await engine.prepare(); ui('idle'); if (view.block !== b.id) return;
+    if (blockEmpty(me)) [0, 2, 3, 5].forEach((r, k) => setTimeout(() => engine.tapNote(me, tuneNote(song.mood, song.key, me.scale, r), 0.45), k * 420)); else if (!engine.playing) play('loop');
+  }
+}
+
+// New words for the chorus mean the verse's singing no longer fits it, so it waits to be sung.
+function writeWords(b, words) {
+  if (part === 'b' && !b.b) b.b = { ...blankPattern('voice', 'me'), words }; else pat(b, part).words = words;
+}
+function wordsSheet(line = 0) {
+  const b = blockOf(view.block); if (!b || taping) return; const now = pat(b, part).words, name = part === 'b' ? 'chorus' : 'verse';
+  const boxes = [0, 1, 2, 3].map(i => el('input', { cls: 'name line-in', type: 'text', value: now[i], maxLength: 60, placeholder: ['First line', 'Second line', 'Third line', 'Last line'][i], 'aria-label': `Line ${i + 1}`, autocomplete: 'off', enterkeyhint: i < 3 ? 'next' : 'done' }));
+  const keep = () => { change(() => writeWords(b, boxes.map(x => cleanWords(x.value)))); closeSheet(); };
+  boxes.forEach((x, i) => x.addEventListener('keydown', e => { if (e.key === 'Enter' && i < 3) { e.preventDefault(); boxes[i + 1].focus(); } }));
+  sheet(`Words for the ${name}`, [el('p', {}, 'One line for each bar. Lines that rhyme are easier to remember.'), el('form', { onsubmit: e => { e.preventDefault(); keep(); } }, boxes, el('div', { cls: 'row between' },
+    el('button', { type: 'button', cls: 'pill', onclick: () => { wordsIdea(song, boxes.map(x => x.value)).forEach((w, i) => { boxes[i].value = w; }); } }, icon('idea'), 'Give me an idea'), el('button', { type: 'submit', cls: 'pill strong' }, 'Done')))]);
+  if (matchMedia('(pointer: fine)').matches) boxes[line].focus();
+}
+
+function takeEditor(stage, tools, nudge, switches) {
+  const me = () => blockOf(view.block), PER = SLICES / 4; let state = 'idle', heard = null, bar = -1;
+  const lines = el('div', { cls: 'lines' }), big = el('div', { cls: 'countin', role: 'status' }), fx = el('div', { cls: 'styles six' });
+  const rows = [0, 1, 2, 3].map(i => el('button', { cls: 'line', onclick: () => { if (!taping) wordsSheet(i); } }, el('span', { cls: 'wave', 'aria-hidden': 'true' }, [...Array(PER)].map(() => el('i'))), el('span', { cls: 'lyric' }), el('span', { cls: 'head' })));
+  const sing = el('button', { cls: 'pill strong big sing', onclick: () => (taping ? taping.stop() : recordTake(me(), ui)) });
+  const ears = choice([['speaker', 'Speaker', icon('sound')], ['phones', 'Headphones', icon('phones')]], prefs.get('ears', 'speaker'), v => prefs.set('ears', v), 'What you’re listening on');
+  lines.append(...rows); stage.append(lines, big); tools.append(fx, el('div', { cls: 'row singrow' }, sing, ears));
+  const wave = (i, k, v) => { rows[i].firstChild.children[k].style.transform = `scaleY(${v.toFixed(2)})`; };
+  const looks = () => {
+    sing.replaceChildren(icon(state === 'on' ? 'stop' : 'mic'), el('span', {}, { idle: pat(me(), part).clip ? 'Sing again' : 'Sing', asking: 'Getting ready…', on: 'Stop', thinking: 'One moment…' }[state]));
+    sing.classList.toggle('live', state === 'on'); sing.disabled = state === 'thinking' || state === 'asking'; stage.closest('.editor').classList.toggle('taping', state !== 'idle'); if (state !== 'on') big.textContent = '';
+  };
+  const ui = (s, v, step) => {
+    if (s === 'level') { const k = Math.floor(step * SLICES / LOOP); if (k >= 0 && k < SLICES) for (let q = k; q < Math.min(SLICES, k + 3); q++) wave(Math.floor(q / PER), q % PER, Math.min(1, 0.05 + v * 1.6)); return; }
+    if (!stage.isConnected) return; state = s; if (s === 'on') { heard = true; rows.forEach((r, i) => { for (let k = 0; k < PER; k++) wave(i, k, 0.04); }); setNudge(nudge, { say: prefs.get('ears', 'speaker') === 'phones' ? 'Here we go. Sing over all four lines.' : 'Here we go. Sing nice and close, over all four lines.' }); }
+    looks(); if (s === 'idle') { heard = null; live.refresh(); }
+  };
+  const mark = i => { if (bar === i) return; bar = i; rows.forEach((r, k) => r.classList.toggle('now', k === i)); };
+  live.frame = now => {
+    if (now.count) { mark(-1); if (big.textContent !== String(now.count)) { big.textContent = now.count; pop(big, 1.3, 300); } return; }
+    if (big.textContent) big.textContent = ''; mark(now.bar); rows[now.bar].lastChild.style.transform = `translateX(${((now.i + now.frac) / 16 * 100).toFixed(1)}%)`;
+  };
+  live.hit = (id, k) => { if (id !== view.block || taping) return; for (const d of [0, 1, 2, 3]) pop(rows[Math.floor(k / 8)].firstChild.children[(k % 8) * 4 + d], 1.5, 200); };
+  live.still = () => { mark(-1); big.textContent = ''; };
+  return b => {
+    const p = pat(b, part), tip = takeNudge(song, b, part), ch = song.mood && chordsOf(song, part);
+    rows.forEach((r, i) => {
+      if (!heard) for (let k = 0; k < PER; k++) wave(i, k, p.clip ? 0.04 + parseInt(p.peaks[i * PER + k], 36) / 35 * 0.96 : 0.04);
+      r.children[1].textContent = p.words[i] || (ch ? chordName(song.mood, song.key, ch[i]) : `Bar ${i + 1}`); r.classList.toggle('blank', !p.words[i]); r.setAttribute('aria-label', `Bar ${i + 1}: ${p.words[i] || 'no words yet'}. Change the words`);
+    });
+    fx.replaceChildren(...['plain', 'tuned', 'trio', 'robot', 'giant', 'mouse'].map(id => el('button', { cls: 'style', disabled: !p.clip, 'aria-pressed': String(b.fx === id), onclick: () => { if (taping) return; const was = b.fx; change(() => { b.fx = id; }); if (was !== id) discover('timbre'); startIfQuiet(); } }, el('span', { html: voiceIcon(id) }), el('b', {}, VOICES[id].name), el('small', {}, VOICES[id].word))));
+    sing.classList.toggle('wanted', !!tip.sing && state === 'idle'); looks();
+    if (state === 'idle') setNudge(nudge, tip, tip.words ? el('button', { cls: 'pill strong', onclick: () => wordsSheet() }, 'Write them') : null);
   };
 }
 
@@ -573,6 +710,7 @@ function nameSheet(after) {
 
 SCREENS.listen = () => {
   const big = el('div', { cls: 'poster', html: cover(song) }), bar = el('div', { cls: 'progress' }, song.parts.map(p => el('span', { cls: PARTS[p.kind].uses === 'b' ? 'loud' : '', title: PARTS[p.kind].name }, el('i')))), say = el('p', { cls: 'where' }, ' ');
+  const sung = song.blocks.filter(isTake), anyWords = sung.some(b => [b.a, b.b].some(q => q && wordsIn(q))), lyric = anyWords && el('p', { cls: 'karaoke', 'aria-live': 'off' }); let wasBar = -1;
   const fills = [...bar.children].map(c => c.firstChild); let idx = -1, p = 'a';
   live.hit = dance(big);
   live.frame = now => {
@@ -583,20 +721,21 @@ SCREENS.listen = () => {
       song.blocks.forEach(b => big.querySelector(`[data-block="${b.id}"]`).classList.toggle('resting', here.off.includes(b.id) || b.mute));
       fills.forEach((f, i) => { f.style.transform = `scaleX(${i < idx ? 1 : 0})`; });
     }
+    if (lyric && wasBar !== idx * 4 + now.bar) { wasBar = idx * 4 + now.bar; const here = song.parts[idx], who = here && now.n < song.parts.length * LOOP && sung.find(b => !b.mute && !here.off.includes(b.id) && pat(b, PARTS[here.kind].uses).words[now.bar]); lyric.textContent = who ? pat(who, PARTS[here.kind].uses).words[now.bar] : ''; if (who) pop(lyric, 1.04, 300); }
     if (fills[idx]) fills[idx].style.transform = `scaleX(${Math.min(1, (now.n - idx * LOOP + now.frac) / LOOP)})`;
   };
-  live.still = () => { idx = -1; say.textContent = ' '; fills.forEach(f => { f.style.transform = 'scaleX(0)'; }); big.querySelectorAll('.resting').forEach(t => t.classList.remove('resting')); };
+  live.still = () => { idx = wasBar = -1; if (lyric) lyric.textContent = ''; say.textContent = ' '; fills.forEach(f => { f.style.transform = 'scaleX(0)'; }); big.querySelectorAll('.resting').forEach(t => t.classList.remove('resting')); };
   const edit = () => { if (engine.playing) halt(); if (guest) { guest = false; song.id = uid() + uid(); song.made = Date.now(); save(); toast('It’s yours now. Change anything you like.'); } go('studio', { tab: 'blocks' }); };
-  return el('main', { cls: 'screen listen' },
+  return el('main', { cls: `screen listen ${lyric ? 'worded' : ''}` },
     el('header', { cls: 'top' }, roundBtn('back', view.from === 'studio' ? 'Back to the song' : 'My songs', up), el('span', { cls: 'grow' }), !guest && roundBtn('share', 'Share', () => shareSheet(song))),
-    big, el('div', { cls: 'listen-side' }, guest && el('p', { cls: 'lede' }, 'Someone made this for you'), el('h1', {}, song.name || 'Untitled'), bar, say,
+    big, el('div', { cls: 'listen-side' }, guest && el('p', { cls: 'lede' }, 'Someone made this for you'), el('h1', {}, song.name || 'Untitled'), lyric, bar, say,
       el('div', { cls: 'listen-dock' }, el('button', { cls: 'pill', onclick: edit }, icon(guest ? 'copy' : 'blocks'), guest ? 'Keep and remix' : 'Change it'), playButton('huge'))));
 };
 
 function shareSheet(s) {
   const link = `${location.origin}${location.pathname}#s=${toLink(s)}`, name = s.name || 'My song', webby = /^https?:/.test(location.protocol);
-  const status = el('p', { cls: 'status', role: 'status' });
-  if (window.MM_PREVIEW) return sheet(`Share “${name}”`, el('p', {}, 'Sharing and recordings switch on once Music Maker is at its own web address.'));
+  const status = el('p', { cls: 'status', role: 'status' }), voiced = clipsIn([s]).size > 0;
+  if (window.MM_PREVIEW) return sheet(`Share “${name}”`, el('p', {}, 'Sharing, and saving a song as a sound file, switch on once Music Maker is at its own web address.'));
   const sendLink = async () => {
     if (navigator.share) { try { await navigator.share({ title: name, text: `Listen to “${name}”`, url: link }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(link); status.textContent = 'Link copied. Paste it into a message.'; } catch { status.replaceChildren('Copy this link: ', el('input', { cls: 'name', readOnly: true, value: link, onfocus: e => e.target.select() })); }
@@ -612,7 +751,7 @@ function shareSheet(s) {
     if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.maxTouchPoints) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     const a = el('a', { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); status.textContent = 'Saved to your downloads.';
   } }, icon('file'), el('span', {}, 'Make a recording'));
-  sheet(`Share “${name}”`, el('div', { cls: 'items' }, webby && el('button', { cls: 'item', onclick: sendLink }, icon('share'), 'Send a link to listen and remix'), fileBtn, status));
+  sheet(`Share “${name}”`, [el('div', { cls: 'items' }, voiced && fileBtn, webby && el('button', { cls: 'item', onclick: sendLink }, icon('share'), voiced ? 'Send a link without your voice' : 'Send a link to listen and remix'), !voiced && fileBtn, status), voiced && el('p', { cls: 'fine' }, 'Your voice only ever leaves this device inside a recording you send. A link carries the music and the words, ready for someone else to sing.')]);
 }
 
 // ================================================================ off we go
@@ -622,6 +761,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('contextmenu', e => { if (e.target.closest('.stage,.dock,.tiles,.towers,.pads')) e.preventDefault(); });
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
+{ const all = shelf.all(); if (all.length) clips.sweep(clipsIn(all)).catch(() => {}); } // an empty shelf might just mean storage was blocked: leave recordings be
 const gift = /^#s=(.+)$/.exec(location.hash), given = gift && fromLink(gift[1]);
 if (gift) try { history.replaceState(null, '', location.pathname + location.search); } catch { /* leave it */ }
 if (given) { song = given; guest = true; go('listen', { from: 'home' }); }

@@ -1,6 +1,6 @@
 // All the pictures. Every tile is drawn from the music inside it, so no two songs look the same.
 import { LANES } from './theory.js';
-import { pat, chordsOf, hits } from './song.js';
+import { pat, chordsOf, hits, isTake } from './song.js';
 
 const TAU = Math.PI * 2;
 const at = (step, r, c = 50) => [c + r * Math.sin(step / 16 * TAU), c - r * Math.cos(step / 16 * TAU)];
@@ -46,8 +46,17 @@ const TILE = {
     const line = pts.length > 1 ? `<path d="M${pts.map(q => f(q[1]) + ' ' + f(q[2])).join('L')}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>` : '';
     return line + pts.map(([s, x, y]) => `<circle data-h="${s}" cx="${f(x)}" cy="${f(y)}" r="4.2" fill="var(--paper)"/>`).join('');
   },
+  voice(song, b, part) {
+    if (isTake(b)) { // the shape of what you sang
+      const p = pat(b, part), v = [...Array(32).keys()].map(k => Math.max(...[0, 1, 2, 3].map(j => parseInt(p.peaks[k * 4 + j], 36) || 0)) / 35);
+      return `<circle cx="50" cy="50" r="44" fill="var(--ink)" opacity=".12"/>` + v.map((q, k) => { const h = p.clip ? 3 + q * 66 : 3; return `<g data-h="${k}"><rect x="${f(4 + k * 2.92)}" y="${f(50 - h / 2)}" width="1.9" height="${f(h)}" rx=".95" fill="var(--${k % 8 ? 'paper' : 'ink'})"/></g>`; }).join('');
+    }
+    const p = pat(b, part);
+    return p.flatMap((s, bar) => hits(s).map(i => { const n = bar * 16 + i, x = 8 + n * 1.3, y = 84 - parseInt(s[i], 36) * 6.8; return `<path data-h="${n}" d="${mouth(x, y, 5.2)}" fill="var(--${i % 8 ? 'paper' : 'ink'})"/>`; })).join('');
+  },
   air(song, b) { return AIR[b.inst](); },
 };
+const mouth = (x, y, r) => `M${f(x - r * .1)} ${f(y)}L${f(x + r * .82)} ${f(y - r * .57)}A${r} ${r} 0 1 0 ${f(x + r * .82)} ${f(y + r * .57)}Z`;
 const AIR = {
   rain: () => `<g class="drift">${[...Array(26).keys()].map(i => { const x = (i * 37) % 104, y = (i * 53) % 110; return `<line x1="${x}" y1="${y}" x2="${x - 5}" y2="${y + 13}" stroke="var(--${i % 3 ? 'paper' : 'ink'})" stroke-width="2.6" stroke-linecap="round"/>`; }).join('')}</g>`,
   waves: () => [24, 42, 60, 78].map((y, i) => `<path class="drift" d="M-12 ${y}${'q6 -11 12 0t12 0'.repeat(6)}" fill="none" stroke="var(--${i % 2 ? 'ink' : 'paper'})" stroke-width="5" stroke-linecap="round"/>`).join(''),
@@ -68,16 +77,17 @@ export function cover(song, part = 'a') {
   const n = song.blocks.length, cols = n <= 1 ? 1 : n <= 4 ? 2 : 3, big = n === 5 || n === 6;
   const slots = cols * cols - (big ? 3 : 0); let seed = 0; for (const c of song.id) seed = (seed * 33 + c.charCodeAt(0)) >>> 0;
   let out = song.blocks.map((b, i) => `<div class="tile ${b.role}${big && !i ? ' big' : ''}${b.mute ? ' muted' : ''}" data-block="${b.id}">${tileArt(song, b, part)}</div>`).join('');
-  for (let i = n; i < slots; i++) out += `<div class="tile filler">${svg(FILL[(seed + i) % 4](['beat', 'bass', 'tune', 'air'][(seed + i * 3) % 4]), '0 0 100 100', 'art')}</div>`;
+  for (let i = n; i < slots; i++) out += `<div class="tile filler">${svg(FILL[(seed + i) % 4](['beat', 'bass', 'tune', 'air', 'voice'][(seed + i * 3) % 5]), '0 0 100 100', 'art')}</div>`;
   return `<div class="cover" style="--cols:${cols}">${out}</div>`;
 }
 
-// ---------------------------------------------------------------- the five shapes
+// ---------------------------------------------------------------- the six shapes
 export const SHAPE = {
   beat: svg('<circle cx="50" cy="50" r="44"/>'),
   chords: svg('<path d="M6 94V50a14 14 0 0 1 28 0V94ZM36 94V26a14 14 0 0 1 28 0V94ZM66 94V58a14 14 0 0 1 28 0V94Z"/>'),
   bass: svg('<path d="M4 74a46 46 0 0 1 92 0Z"/>'),
   tune: svg('<path d="M50 8 96 90H4Z"/>'),
+  voice: svg('<path d="M46 50 86 25A44 44 0 1 0 86 75Z"/>'),
   air: svg('<circle cx="24" cy="24" r="17"/><circle cx="76" cy="24" r="17"/><circle cx="24" cy="76" r="17"/><circle cx="76" cy="76" r="17"/>'),
 };
 export const LANE_ICON = {
@@ -95,6 +105,13 @@ const PICS = {
   boombox: `<path d="M32 30V20H68V30" ${L(5)}/><rect x="10" y="30" width="80" height="48" rx="5" ${P}/><circle cx="31" cy="56" r="14" ${K}/><circle cx="69" cy="56" r="14" ${K}/><rect x="42" y="36" width="16" height="6" ${K}/>`,
   dusty: `<rect x="10" y="24" width="80" height="54" rx="6" ${P}/><rect x="22" y="36" width="56" height="22" rx="11" ${K}/><circle cx="35" cy="47" r="6" ${P}/><circle cx="65" cy="47" r="6" ${P}/><path d="M30 78 35 68H65L70 78Z" ${K}/>`,
   kitchen: `<path d="M14 42H70V66a14 14 0 0 1-14 14H28A14 14 0 0 1 14 66Z" ${P}/><path d="M70 48H94" ${L(8)}/><path d="M12 38H72" ${L(6)}/><circle cx="42" cy="27" r="6" ${K}/>`,
+  mouth: `<path d="M8 50C22 26 38 24 50 32 62 24 78 26 92 50 78 78 62 82 50 82S22 78 8 50Z" ${P}/><path d="M22 51q28-9 56 0-28 20-56 0Z" ${K}/><path d="M34 50h32" ${L(5, 'pa')}/>`,
+  me: `<rect x="33" y="8" width="34" height="52" rx="17" ${P}/><path d="M20 46v4a30 30 0 0 0 60 0v-4M50 80V92M34 92H66" ${L(6)}/><path d="M42 26H58M42 37H58" ${L(4)}/>`,
+  word: `<path d="M10 14H90V66H48L28 86V66H10Z" ${P}/><path d="M42 54V28L64 24V50" ${L(5)}/><circle cx="36" cy="54" r="7" ${K}/><circle cx="58" cy="50" r="7" ${K}/>`,
+  high: `<circle cx="50" cy="54" r="34" ${P}/><path d="M37 44H37.1M63 44H63.1" ${L(8)}/><ellipse cx="50" cy="67" rx="8" ry="11" ${K}/><path d="M50 20 34 6V30ZM50 20 66 6V30Z" ${K}/>`,
+  low: `<rect x="16" y="14" width="68" height="74" rx="24" ${P}/><path d="M36 40H36.1M64 40H64.1" ${L(8)}/><ellipse cx="50" cy="66" rx="17" ry="9" ${K}/><path d="M28 28H42M58 28H72" ${L(6)}/>`,
+  crowd: `<circle cx="22" cy="38" r="14" ${P}/><circle cx="50" cy="28" r="14" ${P}/><circle cx="78" cy="38" r="14" ${P}/><circle cx="35" cy="66" r="18" ${P} stroke="var(--pc)" stroke-width="4"/><circle cx="67" cy="66" r="18" ${P} stroke="var(--pc)" stroke-width="4"/><circle cx="22" cy="42" r="4" ${K}/><circle cx="50" cy="33" r="4" ${K}/><circle cx="78" cy="42" r="4" ${K}/><ellipse cx="35" cy="72" rx="5" ry="7" ${K}/><ellipse cx="67" cy="72" rx="5" ry="7" ${K}/>`,
+  bot: `<path d="M50 24V10" ${L(5)}/><circle cx="50" cy="9" r="6" ${K}/><rect x="16" y="24" width="68" height="60" rx="8" ${P}/><rect x="28" y="36" width="14" height="14" ${K}/><rect x="58" y="36" width="14" height="14" ${K}/><path d="M30 68H70M40 62V74M50 62V74M60 62V74" ${L(4)}/>`,
   piano: `<rect x="12" y="22" width="76" height="56" rx="4" ${P}/><path d="M31 48V78M50 48V78M69 48V78" ${L(2.5)}/><path d="M25 22H37V52H25ZM44 22H56V52H44ZM63 22H75V52H63Z" ${K}/>`,
   softkeys: `<path d="M22 60V84M78 60V84" ${L(5)}/><rect x="8" y="32" width="84" height="32" rx="8" ${P}/><path d="M20 48H80" ${L(9)}/><path d="M32 48H32.1M44 48H44.1M56 48H56.1M68 48H68.1" ${L(5, 'pa')}/>`,
   guitar: `<path d="M58 42 84 16" ${L(8)}/><circle cx="36" cy="64" r="23" ${P}/><circle cx="54" cy="46" r="15" ${P}/><circle cx="43" cy="57" r="8" ${K}/><path d="M78 10 90 22" ${L(5)}/>`,
@@ -113,6 +130,14 @@ const PICS = {
   night: `<path d="M58 14a37 37 0 1 0 26 54A31 31 0 0 1 58 14Z" ${P}/><circle cx="78" cy="26" r="5" ${K}/><circle cx="66" cy="44" r="3.500" ${K}/>`,
   birds: `<path d="M18 62c0-22 16-34 34-34 6-12 24-10 26 4l14 6-14 5c-1 22-16 33-34 33C28 76 18 72 18 62Z" ${P}/><path d="M20 58 6 80 34 73" ${P}/><circle cx="68" cy="33" r="4" ${K}/><path d="M34 52q14 14 28 0" ${L(5)}/>`,
 };
+// What a voice can turn into. Drawn in one colour, like the chord styles.
+const O = 'fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"', face = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="7"/><ellipse cx="${x}" cy="${y + r * .38}" rx="${r * .22}" ry="${r * .3}" fill="currentColor"/>`;
+const FX = {
+  plain: face(50, 50, 30), tuned: `<path d="M8 74H92M8 50H92M8 26H92" ${O} opacity=".35"/><circle cx="26" cy="74" r="11" fill="currentColor"/><circle cx="50" cy="50" r="11" fill="currentColor"/><circle cx="74" cy="26" r="11" fill="currentColor"/>`,
+  trio: face(50, 34, 20) + face(24, 68, 18) + face(76, 68, 18), robot: `<rect x="16" y="28" width="68" height="56" rx="8" ${O}/><path d="M50 28V10M34 46V54M66 46V54M34 70H66" ${O}/>`,
+  giant: face(50, 50, 43), mouse: `<circle cx="26" cy="28" r="17" ${O}/><circle cx="74" cy="28" r="17" ${O}/>` + face(50, 64, 21),
+};
+export const voiceIcon = id => svg(FX[id]);
 export const picture = id => svg(PICS[id], '0 0 100 100', 'pic');
 
 const STY = { long: [[4, 92]], pulse: [[4, 20], [28, 20], [52, 20], [76, 20]], bounce: [[16, 12], [40, 12], [64, 12], [88, 12]], skip: [[4, 14], [22, 14], [40, 20], [68, 12], [86, 10]] };
@@ -140,5 +165,7 @@ export const ICON = {
   left: S('<path d="M19 12H5M10 7l-5 5 5 5"/>'), right: S('<path d="M5 12h14M14 7l5 5-5 5"/>'), rec: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.500" fill="currentColor"/></svg>',
   roll: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="15" r="2"/><circle cx="10.500" cy="13.500" r="3"/><circle cx="19" cy="11.500" r="4.500"/></g></svg>', star: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4 62 36 96 38 69 59 78 92 50 73 22 92 31 59 4 38 38 36Z" fill="currentColor"/></svg>',
   draw: S('<path d="M4 17c3-9 6-9 8-4s5 4 8-5"/>'), keys: S('<rect x="4" y="5" width="16" height="14" rx="1.500"/><path d="M9.300 5v14M14.700 5v14"/>'),
+  mic: S('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>'), words: S('<path d="M5 7h14M5 12h14M5 17h8"/>'),
+  phones: S('<path d="M4.500 15v-3a7.500 7.500 0 0 1 15 0v3"/><rect x="3.500" y="14" width="4" height="6" rx="1.500"/><rect x="16.500" y="14" width="4" height="6" rx="1.500"/>'),
   phone: S('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M12 8v6M9.500 11.500 12 14l2.500-2.500"/>'),
 };

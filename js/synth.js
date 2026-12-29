@@ -3,16 +3,16 @@
 // slower tablets happy.
 
 const TAU = Math.PI * 2;
-const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+export const hz = m => 440 * Math.pow(2, (m - 69) / 12);
 
-function rng(seed) {
+export function rng(seed) {
   let s = (seed * 2654435761) >>> 0 || 1;
   return () => {
     s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0;
     return s / 4294967296;
   };
 }
-const noiseFrom = r => () => r() * 2 - 1;
+export const noiseFrom = r => () => r() * 2 - 1;
 
 // A decaying sine, as a resonator. Very cheap, and the backbone of anything struck or plucked.
 function ring(out, sr, f, amp, tau, { at = 0, phase = 0, attack = 0 } = {}) {
@@ -29,7 +29,7 @@ function ring(out, sr, f, amp, tau, { at = 0, phase = 0, attack = 0 } = {}) {
   }
 }
 
-class Biquad {
+export class Biquad {
   constructor() { this.x1 = this.x2 = this.y1 = this.y2 = 0; }
   set(type, f, q, sr, gain = 0) {
     const w = TAU * Math.min(f, sr * 0.47) / sr, c = Math.cos(w), al = Math.sin(w) / (2 * q);
@@ -50,14 +50,14 @@ class Biquad {
     return y;
   }
 }
-const filt = (type, f, q, sr, gain) => new Biquad().set(type, f, q, sr, gain);
-function filter(out, ...bqs) {
+export const filt = (type, f, q, sr, gain) => new Biquad().set(type, f, q, sr, gain);
+export function filter(out, ...bqs) {
   for (let i = 0; i < out.length; i++) { let v = out[i]; for (const b of bqs) v = b.run(v); out[i] = v; }
   return out;
 }
 
 // Smooth-edged sawtooth, so high notes don't fizz.
-function sawOsc(phase0) {
+export function sawOsc(phase0) {
   let p = phase0;
   return dt => {
     p += dt; if (p >= 1) p -= 1;
@@ -68,7 +68,7 @@ function sawOsc(phase0) {
   };
 }
 
-function finish(out, sr, level, fade = 0.02) {
+export function finish(out, sr, level, fade = 0.02) {
   let peak = 0;
   for (let i = 0; i < out.length; i++) { const a = Math.abs(out[i]); if (a > peak) peak = a; }
   const g = peak > 0 ? level / peak : 0, n = Math.min(out.length, Math.floor(fade * sr));
@@ -76,8 +76,8 @@ function finish(out, sr, level, fade = 0.02) {
   for (let i = 0; i < n; i++) out[out.length - 1 - i] *= i / n;
   return out;
 }
-const buf = (sec, sr) => new Float32Array(Math.ceil(sec * sr));
-function burst(out, sr, r, amp, tau, at = 0, filters = [], attack = 0) {
+export const buf = (sec, sr) => new Float32Array(Math.ceil(sec * sr));
+export function burst(out, sr, r, amp, tau, at = 0, filters = [], attack = 0) {
   const n = noiseFrom(r), s = Math.floor(at * sr), end = Math.min(out.length, s + Math.ceil(tau * 7 * sr));
   const k = Math.exp(-1 / (tau * sr)); let e = amp; const atk = attack * sr;
   for (let i = s, j = 0; i < end; i++, j++) {
@@ -137,6 +137,13 @@ const DRUMS = {
     tick(sr, r) { const o = buf(0.25, sr); ring(o, sr, 3890, 0.8, 0.02); ring(o, sr, 6420, 0.5, 0.028); ring(o, sr, 9100, 0.25, 0.012); burst(o, sr, r, 0.35, 0.002); return finish(o, sr, 0.25); },
     tss(sr, r) { const o = buf(0.4, sr); burst(o, sr, r, 1, 0.055, 0, [filt('bp', 5400, 1.1, sr)], 0.025); for (let i = 0; i < o.length; i++) o[i] *= 0.6 + 0.8 * Math.abs(Math.sin(i * 0.013) * Math.sin(i * 0.0047)); return finish(o, sr, 0.34); },
     pop(sr, r) { const o = buf(0.2, sr); let ph = 0; for (let i = 0; i < o.length; i++) { const t = i / sr; ph += TAU * (420 + 900 * (1 - Math.exp(-t / 0.025))) / sr; o[i] = Math.sin(ph) * Math.exp(-t / 0.028) * Math.min(1, t / 0.001); } burst(o, sr, r, 0.15, 0.003); return finish(o, sr, 0.5); },
+  },
+  mouth: { // beatboxing: lips, tongue and teeth
+    boom(sr, r) { const o = buf(0.4, sr); thump(o, sr, 150, 64, 0.03, 1, 0.09, 2); burst(o, sr, r, 0.7, 0.012, 0, [filt('lp', 900, 0.8, sr)]); burst(o, sr, r, 0.25, 0.03, 0.004, [filt('bp', 420, 2.5, sr)]); return finish(o, sr, 0.95); },
+    crack(sr, r) { const o = buf(0.35, sr); burst(o, sr, r, 1, 0.012, 0, [filt('bp', 1700, 1.6, sr)]); burst(o, sr, r, 0.8, 0.055, 0.008, [filt('bp', 2600, 0.9, sr), filt('peak', 1200, 2, sr, 8)], 0.004); return finish(o, sr, 0.72); },
+    tick(sr, r) { const o = buf(0.12, sr); burst(o, sr, r, 1, 0.004, 0, [filt('bp', 4200, 1.5, sr)]); burst(o, sr, r, 0.8, 0.018, 0.004, [filt('bp', 7600, 1.6, sr)]); return finish(o, sr, 0.32); },
+    tss(sr, r) { const o = buf(0.6, sr); burst(o, sr, r, 0.7, 0.004, 0, [filt('bp', 4200, 1.5, sr)]); burst(o, sr, r, 0.8, 0.12, 0.006, [filt('bp', 7000, 1.4, sr), filt('hp', 3500, 0.7, sr)], 0.012); return finish(o, sr, 0.3); },
+    pop(sr) { const o = buf(0.18, sr); let ph = 0; for (let i = 0; i < o.length; i++) { const t = i / sr; ph += TAU * (720 + 620 * Math.exp(-t / 0.008)) / sr; o[i] = Math.sin(ph) * Math.exp(-t / 0.022) * Math.min(1, t / 0.0006); } ring(o, sr, 1460, 0.4, 0.012); return finish(o, sr, 0.55); },
   },
 };
 function crash(sr, r) {
@@ -370,7 +377,7 @@ function owl(o, sr, at, len, f) {
 // Even out how loud the pitched instruments feel next to each other: match their loudest
 // third of a second, not their peaks.
 const LOUD = { piano: 0.2, softkeys: 0.2, guitar: 0.17, strings: 0.155, choir: 0.165, deep: 0.3, upright: 0.27, rubber: 0.24, musicbox: 0.17, marimba: 0.21, flute: 0.155, synth: 0.165 };
-function level(o, sr, target) {
+export function level(o, sr, target) {
   const w = Math.floor(sr * 0.3); let sum = 0, top = 0, peak = 0;
   for (let i = 0; i < o.length; i++) {
     sum += o[i] * o[i]; if (i >= w) sum -= o[i - w] * o[i - w];

@@ -5,7 +5,7 @@ import { impulse } from './synth.js';
 import { render } from './render.js';
 import { HEAD, TAIL, CLICK } from './voice.js';
 import { clips } from './clips.js';
-import { PARTS, pat, chordsOf, isTake, isTune, SLICES } from './song.js';
+import { PARTS, pat, chordsOf, chordIn, blockEmpty, isTake, isTune, SLICES } from './song.js';
 
 const ROOM = { beat: 0.07, chords: 0.26, bass: 0.03, tune: 0.3, voice: 0.2, air: 0.04 };
 const ECHO = { tune: 0.14, voice: 0.09 };
@@ -134,7 +134,7 @@ class Rig {
           this.drum(b, song, id, time, wobble(v, 0.12)); out.push([b.id, id]);
         }
       } else if (b.role === 'chords') {
-        const notes = this.comp(b, song, chord, i, time, sps); if (notes) out.push([b.id, bar]);
+        const c = chordIn(song, b, part, bar); if (c && this.comp(b, song, c.chord, c.how, i, time, sps)) out.push([b.id, bar]);
       } else if (b.role === 'bass') {
         const p = pat(b, part), c = p[i]; if (c === '.') continue;
         const len = gapAfter(p, i, 16);
@@ -156,14 +156,14 @@ class Rig {
   }
 
   // How the chords are played: held, on the beat, off the beat, skipping, or one at a time.
-  comp(b, song, chord, i, time, sps) {
+  comp(b, song, chord, how, i, time, sps) {
     const v = chordVoicing(song.mood, song.key, chord), strum = b.inst === 'guitar' ? 0.02 : INST[b.inst].sustain ? 0 : 0.006;
     const all = (dur, vel, up) => { (up ? [...v].reverse() : v).forEach((m, k) => this.note(b, song, m, time + k * strum, dur * sps, wobble(vel, 0.1) * 0.62)); return true; };
-    if (b.style === 'long') return i === 0 && all(15.6, 1);
-    if (b.style === 'pulse') return i % 4 === 0 && all(INST[b.inst].sustain ? 3.2 : 3.6, i === 0 ? 1 : 0.8);
-    if (b.style === 'bounce') return i % 4 === 2 && all(1.1, 0.92, true);
-    if (b.style === 'skip') { const L = { 0: 2.4, 3: 2.4, 6: 3.4, 11: 2, 14: 1.6 }[i]; return !!L && all(L, i === 0 ? 1 : 0.82, i % 4 !== 0); }
-    if (b.style === 'roll') {
+    if (how === 'long') return i === 0 && all(15.6, 1);
+    if (how === 'pulse') return i % 4 === 0 && all(INST[b.inst].sustain ? 3.2 : 3.6, i === 0 ? 1 : 0.8);
+    if (how === 'bounce') return i % 4 === 2 && all(1.1, 0.92, true);
+    if (how === 'skip') { const L = { 0: 2.4, 3: 2.4, 6: 3.4, 11: 2, 14: 1.6 }[i]; return !!L && all(L, i === 0 ? 1 : 0.82, i % 4 !== 0); }
+    if (how === 'roll') {
       if (i % 2) return false;
       const up = [...v, v[0] + 12], path = [0, 1, 2, 3, 2, 1, 2, 1], m = up[Math.min(path[i / 2], up.length - 1)];
       this.note(b, song, m, time, (INST[b.inst].sustain ? 2.2 : 4) * sps, wobble(i === 0 ? 1 : 0.8, 0.12) * 0.85); return true;
@@ -174,6 +174,7 @@ class Rig {
   land(song, active, time, sps) {
     if (!song.mood) return;
     for (const b of active) {
+      if (blockEmpty(b)) continue;
       if (b.role === 'chords') chordVoicing(song.mood, song.key, 0).forEach((m, k) => this.note(b, song, m, time + k * 0.03, 14 * sps, 0.6));
       if (b.role === 'bass') this.note(b, song, bassNote(song.mood, song.key, 0, 0), time, 14 * sps, 0.9);
       if (isTune(b)) this.note(b, song, tuneNote(song.mood, song.key, b.scale, b.scale), time, 14 * sps, 0.7);
@@ -213,9 +214,10 @@ export const songSteps = song => song.parts.length * LOOP + (song.parts[song.par
 export const songSeconds = song => songSteps(song) * 15 / song.bpm;
 
 // Where are we, and who's playing? n counts sixteenths from the top.
-function locate(song, mode, part, n) {
+// ears = { on, off }: while you're making one block you always hear it, and can hush the others.
+function locate(song, mode, part, n, ears) {
   const i = n % BAR, bar = Math.floor(n / BAR) % 4;
-  if (mode === 'loop') return { part, idx: -1, bar, i, active: song.blocks.filter(b => !b.mute) };
+  if (mode === 'loop') return { part, idx: -1, bar, i, active: song.blocks.filter(b => b.id === ears.on || (!b.mute && !ears.off.has(b.id))) };
   const idx = Math.floor(n / LOOP), here = song.parts[idx], next = song.parts[idx + 1];
   if (!here) return { landing: true, i, bar, idx: song.parts.length - 1, part: 'a', active: sounding(song, song.parts.length - 1) };
   return { part: PARTS[here.kind].uses, idx, bar, i, active: sounding(song, idx), rollIn: bar === 3 && !!next && next.fill, crash: n % LOOP === 0 && here.fill };
@@ -230,7 +232,7 @@ export function keysFor(song) {
     else if (isTake(b)) for (const part of ['a', 'b']) { const t = takeKey(song, b, part); if (t) k.add(t); }
     else if (song.mood) {
       const chords = new Set([...chordsOf(song, 'a'), ...chordsOf(song, 'b'), 0]);
-      if (b.role === 'chords') chords.forEach(c => { const v = chordVoicing(song.mood, song.key, c); v.forEach(m => k.add(noteKey(b, m))); if (b.style === 'roll') k.add(noteKey(b, v[0] + 12)); });
+      if (b.role === 'chords') chords.forEach(c => { const v = chordVoicing(song.mood, song.key, c); v.forEach(m => k.add(noteKey(b, m))); if ((b.a + b.b).includes('r')) k.add(noteKey(b, v[0] + 12)); });
       if (b.role === 'bass') chords.forEach(c => [0, 1, 2, 3, 4].forEach(r => k.add(noteKey(b, bassNote(song.mood, song.key, c, r)))));
       if (isTune(b)) {
         const note = (r, nth) => k.add(noteKey(b, tuneNote(song.mood, song.key, b.scale, r), nth));
@@ -239,7 +241,7 @@ export function keysFor(song) {
       }
     }
   }
-  if (song.parts.some(p => p.fill)) k.add('crash');
+  if (song.parts.some(p => p.fill) && song.blocks.some(b => b.role === 'beat')) k.add('crash');
   return [...k];
 }
 
@@ -293,7 +295,7 @@ class Bank {
 
 // ---------------------------------------------------------------- keeping time
 export class Engine {
-  constructor(getSong) { this.getSong = getSong; this.bank = new Bank(); this.playing = false; this.events = []; this.last = null; this.airs = new Map(); this.onend = () => {}; this.said = 0; }
+  constructor(getSong) { this.getSong = getSong; this.bank = new Bank(); this.playing = false; this.events = []; this.last = null; this.airs = new Map(); this.onend = () => {}; this.said = 0; this.ears = { on: null, off: new Set() }; this.jump = null; }
 
   // Phones only allow sound after a touch, so this is called from one.
   wake() {
@@ -316,7 +318,7 @@ export class Engine {
      sing over, then stop. onzero(time, seconds per step) says exactly when the first beat lands. */
   play(mode, part = 'a', from = 0, take = null) {
     this.wake(); this.quiet(); this.take = take;
-    this.mode = mode; this.part = part; this.n = from * LOOP; this.playing = true; this.events = []; this.last = null; this.stopping = false;
+    this.mode = mode; this.part = part; this.n = from * LOOP; this.playing = true; this.events = []; this.last = null; this.stopping = false; this.jump = null;
     // The very first sounds may still be being made: wait a moment for them, but never for long.
     const token = this.token = {};
     Promise.race([this.prepare(), new Promise(r => setTimeout(r, 700))]).then(() => {
@@ -326,6 +328,10 @@ export class Engine {
       this.timer = setInterval(() => this.pump(), 25); this.pump();
     });
   }
+  // Settle into going round one section, without missing a beat.
+  settle(part) { if (!this.playing || this.take || this.stopping) return; this.mode = 'loop'; this.part = part; }
+  // Go to a bar of the loop, in time: the beat carries on and the new bar starts where the next one would have.
+  hop(bar) { if (this.playing && this.mode === 'loop' && !this.take) this.jump = bar; }
   stop() { this.playing = false; this.token = null; this.take = null; this.quiet(); }
   click(t, loud) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = CLICK; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + 0.002); g.gain.setTargetAtTime(0, t + 0.006, 0.012); o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.12); }
   quiet() {
@@ -350,7 +356,8 @@ export class Engine {
       if (this.n < 0) { const i = this.n + BAR; if (i % 4 === 0) this.click(this.next, 0.5); this.events.push({ t: this.next, sps, n: this.n, i, bar: -1, idx: -1, count: i / 4 + 1 | 0, hits: [] }); this.n++; this.next += sps; continue; }
       const total = this.mode === 'song' ? songSteps(song) : LOOP;
       if ((this.mode === 'song' || this.take) && this.n >= total) { this.stopping = true; this.stopAt = this.next + (this.take ? TAIL : 1.6); this.tendAir(song, [], this.next); this.rig.sing(song, [], null, this.next, sps); return; }
-      const n = this.mode === 'loop' ? this.n % LOOP : this.n, at = locate(song, this.mode, this.part, n);
+      if (this.jump !== null && this.n % BAR === 0) { this.n = this.jump * BAR; this.jump = null; }
+      const n = this.mode === 'loop' ? this.n % LOOP : this.n, at = locate(song, this.mode, this.part, n, this.ears);
       if (this.take) at.active = at.active.filter(b => b.id !== this.take.without);
       const t = this.next + swung(n, song.swing) * sps;
       if (this.skip && this.skip.n === this.n) at.skip = this.skip;

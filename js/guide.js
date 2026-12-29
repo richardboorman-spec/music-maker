@@ -1,7 +1,7 @@
 // The quiet teacher. It never blocks anything: it notices what you've made,
 // suggests the next small thing, and gives a name to what you just did.
-import { LANES, MOODS, ORDER, isHomeRow } from './theory.js';
-import { hits, pat, chordsOf, progOf, EMPTY, hasChorus, blockEmpty, isTake, isTune, wordsIn } from './song.js';
+import { INST, LANES, MOODS, ORDER, isHomeRow } from './theory.js';
+import { hits, pat, chordsOf, chordIn, progOf, EMPTY, hasChorus, blockEmpty, isTake, isTune, wordsIn } from './song.js';
 
 const n = (p, l) => hits(p[l]).length;
 const has = (s, ...i) => i.every(k => s[k] !== '.');
@@ -22,13 +22,22 @@ export function beatNudge(p) {
   return { say: 'That’s a groove, and nobody else has made it.', done: true };
 }
 
-export function chordNudge(song, part) {
-  const pr = progOf(song, part), m = MOODS[song.mood];
-  const gap = pr.indexOf('.'), ch = chordsOf(song, part);
-  if (gap > 0) return { say: gap === 1 ? 'You start at Home. Where to next? Glowing ones sound good.' : gap === 3 ? 'One more. Which one makes you want to go round again?' : 'Keep travelling. Trust your ears.', bar: gap, glow: m.next[ch[gap - 1]] };
-  if (new Set(pr).size === 1) return { say: 'You never left Home! Try moving one of these up.', bar: 1, glow: m.next[ch[0]] };
-  if (ch[3] === 0 && ch[0] === 0) return { say: 'You land back Home early. Ending somewhere higher makes the loop want to turn.', bar: 3, glow: [m.pull], done: true };
-  return { say: ch[3] === m.pull ? 'Hear it lean back towards Home at the end? Lovely.' : 'Away from Home and back again. That’s a journey.', done: true };
+// The chorus starts out as the verse again. Say so, until something in it changes.
+export const copying = (song, b, part) => part === 'b' && !b.b && !(b.role === 'chords' && song.prog.b) && !blockEmpty(b);
+export const hint = (song, b, part, tip) => (copying(song, b, part) ? { say: 'This is the chorus, copied from your verse. Now make it bigger!' } : tip);
+
+// bar = the box to fill next, glow = the chords that would sound good there.
+export function chordNudge(song, block, part) {
+  const m = MOODS[song.mood], pr = progOf(song, part), now = [0, 1, 2, 3].map(i => chordIn(song, block, part, i)), gap = now.indexOf(null), name = INST[block.inst].name.toLowerCase();
+  const other = song.blocks.find(b => b.role === 'chords' && b.id !== block.id);
+  if (gap >= 0 && pr[gap] !== '.' && other) return { say: now.every(c => !c) ? `The ${name} can join the ${INST[other.inst].name.toLowerCase()}. Tap a glowing chord to bring it in.` : 'Keep going, or leave a gap and let it breathe.', bar: gap, glow: [+pr[gap]] };
+  if (now.every(c => !c)) return { say: `The ${name} is silent. Pick its first chord.`, bar: 0, glow: [0] };
+  if (gap >= 0) return { say: gap === 1 ? 'Lovely. Where does it go next? The bouncing ones sound good.' : gap === 3 ? 'Last box. Which one makes you want to go round again?' : 'Keep travelling. Trust your ears.', bar: gap, glow: gap ? m.next[+pr[gap - 1]] || [0] : [0] };
+  const ch = now.map(c => c.chord);
+  if (new Set(ch).size === 1) return { say: 'You never left Home! Tap box 2 and send it somewhere.', glow: m.next[ch[0]], bar: 1 };
+  if (new Set(now.map(c => c.how)).size === 1) return { say: 'That’s a journey. Now tap one box and change how it plays.', how: true, done: true };
+  if (ch[3] === 0 && ch[0] === 0) return { say: 'You land back Home early. Ending somewhere further away makes it want to go round.', done: true };
+  return { say: ch[3] === m.pull ? 'Hear it lean back towards Home at the end? Lovely.' : 'Away from Home and back again. Nobody else has this one.', done: true };
 }
 
 export function bassNudge(song, block, part) {
@@ -68,53 +77,21 @@ export function takeNudge(song, block, part) {
   return { say: 'Nobody else in the world could have made this one.', done: true };
 }
 
-// What the studio suggests next. role = the block to add.
-export function studioNudge(song, part) {
-  const roles = song.blocks.map(b => b.role), missing = ORDER.find(r => !roles.includes(r));
-  const empty = song.blocks.find(blockEmpty);
-  if (empty) return { say: 'This one’s still quiet. Tap it to fill it in.', block: empty.id };
-  if (missing === 'beat') return { say: 'Start with the beat.', role: 'beat' };
-  if (missing === 'chords') return { say: 'You’ve got a heartbeat. Now give it a feeling.', role: 'chords' };
+// What the song map suggests next. role = a row to start, block = one to finish, chorus/grow/name = other things to do.
+export function mapNudge(song) {
+  const roles = song.blocks.map(b => b.role), missing = ORDER.find(r => !roles.includes(r)), empty = song.blocks.find(blockEmpty);
+  if (!song.blocks.length) return { say: 'This is your whole song. Start with a beat for the verse.', role: 'beat' };
+  if (empty) return { say: `The ${INST[empty.inst].name.toLowerCase()} is still quiet. Tap it to carry on.`.replace('my voice', 'singing'), block: empty.id };
+  if (missing === 'beat') return { say: 'It needs a heartbeat. Add a beat.', role: 'beat' };
+  if (missing === 'chords') return { say: 'Look, your beat runs through the whole song! Now give it a feeling.', role: 'chords' };
   if (missing === 'bass') return { say: 'Lovely. It needs something deep underneath.', role: 'bass' };
   if (missing === 'tune') return { say: 'Now the bit people will hum.', role: 'tune' };
-  if (!hasChorus(song)) return part === 'b'
-    ? { say: 'Your chorus starts as a copy of your verse. Change any block to make it bigger.' }
-    : { say: 'That’s a verse! Tap Chorus to make the big bit.', chorus: true };
-  const quiet = !roles.includes('voice');
-  if (song.parts.length < 3) return quiet ? { say: 'A verse and a chorus! Add a voice, or stack them into a song.', role: 'voice', song: true } : { say: 'You have a verse and a chorus. Time to stack them into a song.', song: true };
-  if (quiet && !roles.includes('air')) return { say: 'Does it want a voice? Yours is the one nobody else has.', role: 'voice' };
-  if (!roles.includes('air')) return { say: 'One last touch: where does your song live?', role: 'air' };
-  if (!song.named) return { say: 'This deserves a name.', name: true };
-  return { say: 'Your song. Keep playing with it, or press play and enjoy it.' };
-}
-
-export function songNudge(song) {
-  const k = song.parts.map(p => p.kind), nb = song.blocks.length;
-  const on = i => nb - song.parts[i].off.length;
-  if (k.length === 1) return { say: 'Songs are built in parts. What comes after the verse?' };
-  if (!k.includes('chorus')) return { say: 'Every part so far is calm. A chorus will lift it.' };
-  if (nb >= 3 && song.parts.every((p, i) => on(i) === nb)) return { say: 'Everyone’s playing all the time! Tap some shapes in the verse to rest them. Then the chorus feels huge.' };
-  if (k[0] !== 'intro') return { say: 'Try an intro with just one or two blocks, to pull people in.' };
-  if (k[k.length - 1] !== 'ending') return { say: 'How does it finish? An ending with fewer blocks lets it land gently.' };
-  return { say: 'That’s a whole song. Press play and listen from the top.' };
-}
-// The part that usually comes next.
-export function nextPart(song) {
-  const k = song.parts.map(p => p.kind), last = k[k.length - 1];
-  const chor = k.filter(x => x === 'chorus').length;
-  if (last === 'ending') return null;
-  if (last === 'chorus') return chor === 1 ? 'verse' : chor === 2 && !k.includes('break') ? 'break' : 'ending';
-  return 'chorus';
-}
-// A sensible starting set of who plays, by kind of part.
-export function restFor(song, kind) {
-  const ids = r => song.blocks.filter(b => r.includes(b.role)).map(b => b.id);
-  const all = song.blocks.length; let off = [];
-  if (kind === 'intro') off = ids(['beat', 'bass', 'tune', 'voice']);
-  if (kind === 'break') off = ids(['beat', 'bass']);
-  if (kind === 'ending') off = ids(['beat', 'bass']);
-  if (kind === 'verse') for (const r of ['tune', 'voice']) off.push(...ids([r]).slice(1)); // extra ones wait for the chorus
-  return off.length >= all ? off.slice(1) : off;
+  if (song.parts.length < 3) return { say: 'That’s one good bit. Stretch it into a whole song?', grow: true };
+  if (!hasChorus(song)) return { say: 'Great verse! The chorus only copies it. Tap a chorus square and make it bigger.', chorus: true };
+  if (missing === 'voice') return { say: 'Does it want a voice? Yours is the one nobody else has.', role: 'voice' };
+  if (missing === 'air') return { say: 'One last touch: where does your song live?', role: 'air' };
+  if (!song.named) return { say: 'That’s a whole song. It deserves a name.', name: true, done: true };
+  return { say: 'Your song. Press play, or tap any square to change it.', done: true };
 }
 
 // ---------------------------------------------------------------- discoveries
@@ -155,7 +132,7 @@ const TESTS = {
   cadence: s => !!s.mood && progs(s).some(p => p[0] === '0' && +p[3] === MOODS[s.mood].pull),
   major: s => !!s.mood && !MOODS[s.mood].minor,
   minor: s => !!s.mood && MOODS[s.mood].minor,
-  arp: s => s.blocks.some(b => b.style === 'roll'),
+  arp: s => s.blocks.some(b => b.role === 'chords' && [b.a, b.b].some(p => p && p.includes('r'))),
   pocket: s => s.blocks.some(b => b.role === 'bass' && beats(s, 'a').some(p => { const k = hits(p.boom); return k.length > 1 && k.every(i => b.a[i - (i % 2)] !== '.'); })),
   octave: s => s.blocks.some(b => b.role === 'bass' && [b.a, b.b].some(p => p && p.includes('0') && p.includes('4'))),
   motif: s => tunes(s).some(p => p.some((x, i) => hits(x).length > 2 && p.indexOf(x) !== i)),
@@ -167,7 +144,7 @@ const TESTS = {
   scat: s => s.blocks.some(b => b.say === 'doo' && b.inst !== 'word' && !blockEmpty(b)),
   overdub: s => s.blocks.filter(b => isTake(b) && !blockEmpty(b)).length > 1,
   form: s => s.parts.some(p => p.kind === 'verse') && s.parts.some(p => p.kind === 'chorus') && hasChorus(s),
-  dynamics: s => { const c = s.parts.filter(p => p.kind === 'chorus').map(p => p.off.length), i = s.parts[0]; return s.blocks.length > 2 && c.length > 0 && i.kind === 'intro' && i.off.length > Math.min(...c); },
+  dynamics: s => { const c = s.parts.filter(p => p.kind === 'chorus').map(p => p.off.length), i = s.parts[0]; return s.blocks.length > 2 && c.length > 0 && i.kind === 'intro' && hasChorus(s) && i.off.length > Math.min(...c); },
 };
 const both = (s, role) => s.blocks.filter(b => b.role === role).flatMap(b => [b.a, b.b].filter(Boolean));
 const beats = (s) => both(s, 'beat');
@@ -178,7 +155,7 @@ function rhymes(a, b) {
   const end = l => (l.toLowerCase().replace(/[^\p{L}\s]/gu, '').trim().split(/\s+/).pop() || ''), x = end(a), y = end(b);
   const tail = w => (/[aeiouy]+[^aeiouy]*e?$/.exec(w) || [''])[0]; return !!x && !!y && x !== y && tail(x).length > 1 && tail(x) === tail(y);
 }
-const progs = s => (s.blocks.some(b => b.role === 'chords') ? [s.prog.a, s.prog.b].filter(Boolean) : []);
+const progs = s => (s.blocks.some(b => b.role === 'chords' && !blockEmpty(b)) ? [s.prog.a, s.prog.b].filter(Boolean) : []);
 
 // tempo and timbre are about doing, so the app reports those itself.
 export function newlyTrue(song, already) {

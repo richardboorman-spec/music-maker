@@ -29,6 +29,9 @@ export function chordIdea(song) {
   return out.join('');
 }
 
+// How to play them: mostly one way, with something different to finish.
+export const rhythmIdea = () => one(['llll', 'pppp', 'pppb', 'llls', 'bbbb', 'rrrr', 'rrrl', 'sssp', 'pspb', 'lrlr', 'bbbs']);
+
 export function bassIdea(song, part) {
   const beat = song.blocks.find(b => b.role === 'beat');
   const kicks = beat ? hits(pat(beat, part).boom).map(i => i - (i % 2)) : [];

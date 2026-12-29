@@ -1,6 +1,6 @@
 # Music Maker
 
-Build your own songs, one block at a time. Works on Fire tablets, Android phones and tablets, iPhones, iPads and computers.
+Build your own songs, one sound at a time. Works on Fire tablets, Android phones and tablets, iPhones, iPads and computers.
 
 **Address once published:** https://goalmouthscramble.github.io/Music%20Maker/
 
@@ -18,12 +18,18 @@ After the first visit it works without internet, singing included.
 
 ## How a song gets made
 
-1. **Beat.** Tap dots around the wheel. The rhythm draws a shape.
-2. **Chords.** Pick a feeling. It sets the key, the scale, the chords on offer and the colours.
-3. **Bass, tune, voice, air.** Each is a block. Add up to eight.
-4. **Verse and chorus.** The chorus starts as a copy of the verse. Change it and the verse stays as it was.
-5. **Song.** Stack the parts into towers and choose who plays in each.
+A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Chorus, Ending along the top, and who's playing down the side. The sections are already laid out, so there's nothing to plan. One square glows, and that's where to go next.
+
+1. **Beat.** Start with the verse, the main bit. Tap dots around the wheel and the rhythm draws a shape.
+2. **Chords.** Pick a feeling, which sets the key, the chords on offer and the colours. The piano starts silent, with four empty boxes. Fill each box with a chord, then choose how that box is played: Long, Pulse, Bounce, Skip or Roll. "Same in every box" copies one to the rest.
+3. **Bass, tune, voice, air.** Up to eight players.
+4. **Chorus.** It copies the verse until you change something. The verse stays as it was.
+5. **The rest.** The app decides who rests in the intro and ending. Tap a section's name to change who plays there.
 6. **Save** and give it a name. Share it as a link that others can remix, or as a sound file.
+
+**Where am I?** The strip across the top of every instrument shows the whole song, with the part you're changing lit up. The small wheels are the beat, one for each bar, and the one you're hearing spins. Tap a wheel to hear from that bar.
+
+**What am I hearing?** The round Hear buttons switch the other players on and off while you work. Just this leaves only the one you're changing. Neither changes the song itself.
 
 The line at the top always suggests a next step. The Idea button fills in a starting point to change. Undo works everywhere.
 

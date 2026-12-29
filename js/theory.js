@@ -172,12 +172,13 @@ export const MOODS = {
 export const MOOD_ORDER = ['sunny', 'dreamy', 'brave', 'groovy', 'moonlit', 'spooky'];
 
 export const STYLES = {
-  long:   { name: 'Long',   word: 'held' },
-  pulse:  { name: 'Pulse',  word: 'on the beat' },
-  bounce: { name: 'Bounce', word: 'off the beat' },
-  skip:   { name: 'Skip',   word: 'syncopated' },
-  roll:   { name: 'Roll',   word: 'one at a time' },
+  long:   { key: 'l', name: 'Long',   word: 'held' },
+  pulse:  { key: 'p', name: 'Pulse',  word: 'on the beat' },
+  bounce: { key: 'b', name: 'Bounce', word: 'off the beat' },
+  skip:   { key: 's', name: 'Skip',   word: 'syncopated' },
+  roll:   { key: 'r', name: 'Roll',   word: 'one at a time' },
 };
+export const STYLE_OF = Object.fromEntries(Object.entries(STYLES).map(([id, s]) => [s.key, id]));
 
 export const TUNE_ROWS = 11;
 export const BASS_ROWS = 5;

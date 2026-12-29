@@ -1,6 +1,6 @@
 // All the pictures. Every tile is drawn from the music inside it, so no two songs look the same.
 import { LANES } from './theory.js';
-import { pat, chordsOf, hits, isTake } from './song.js';
+import { pat, chordIn, hits, isTake } from './song.js';
 
 const TAU = Math.PI * 2;
 const at = (step, r, c = 50) => [c + r * Math.sin(step / 16 * TAU), c - r * Math.cos(step / 16 * TAU)];
@@ -28,10 +28,11 @@ const TILE = {
       + `<g class="hand"><line x1="50" y1="50" x2="50" y2="5" stroke="var(--ink)" stroke-width="1.4"/></g>`;
   },
   chords(song, b, part) {
-    const c = song.mood ? chordsOf(song, part) : [0, 0, 0, 0], ink = ['bass', 'tune', 'air', 'beat', 'ink', 'bass'];
-    return c.map((v, i) => {
-      const h = 26 + v * 13, x = 6 + i * 22.4, y = 100 - h;
-      return `<g data-h="${i}"><path d="M${f(x)} 100V${f(y + 10.4)}a10.4 10.4 0 0 1 20.8 0V100Z" fill="var(--${ink[v]})"/>${b.style === 'roll' || b.style === 'bounce' ? `<circle cx="${f(x + 10.4)}" cy="${f(y + 11)}" r="3.6" fill="var(--chords)"/>` : ''}</g>`;
+    const ink = ['bass', 'tune', 'air', 'beat', 'ink', 'bass'];
+    return [0, 1, 2, 3].map(i => {
+      const c = song.mood && chordIn(song, b, part, i); if (!c) return '';
+      const h = 26 + c.chord * 13, x = 6 + i * 22.4, y = 100 - h;
+      return `<g data-h="${i}"><path d="M${f(x)} 100V${f(y + 10.4)}a10.4 10.4 0 0 1 20.8 0V100Z" fill="var(--${ink[c.chord]})"/>${c.how === 'roll' || c.how === 'bounce' ? `<circle cx="${f(x + 10.4)}" cy="${f(y + 11)}" r="3.6" fill="var(--chords)"/>` : ''}</g>`;
     }).join('');
   },
   bass(song, b, part) {
@@ -64,6 +65,11 @@ const AIR = {
   night: () => `<path d="M62 18a32 32 0 1 0 20 46A26 26 0 0 1 62 18Z" fill="var(--paper)"/>${[[78, 22, 3], [86, 44, 2], [20, 18, 2.4], [14, 80, 2], [70, 86, 2.6]].map(([x, y, r]) => `<circle class="blink" cx="${x}" cy="${y}" r="${r}" fill="var(--ink)"/>`).join('')}`,
   birds: () => [[28, 34, 13], [62, 24, 9], [70, 56, 15], [30, 70, 10]].map(([x, y, s], i) => `<path class="drift" d="M${x - s} ${y - s * .55}q${s * .75} ${-s * .1} ${s} ${s * .75}q${s * .25} ${-s * .85} ${s} ${-s * .75}" fill="none" stroke="var(--${i % 2 ? 'paper' : 'ink'})" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`).join(''),
 };
+// The beat as a little record, for the top of every bar. No beat yet? An empty one, waiting.
+export function miniWheel(song, part) {
+  const b = song.blocks.find(x => x.role === 'beat');
+  return svg(b ? `<circle cx="50" cy="50" r="50" fill="var(--beat)"/>${TILE.beat(song, b, part)}` : '<circle cx="50" cy="50" r="46" fill="none" stroke="var(--dot)" stroke-width="5"/><g class="hand"><line x1="50" y1="50" x2="50" y2="8" stroke="var(--fg)" stroke-width="3"/></g>');
+}
 export const tileArt = (song, b, part = 'a') => svg(TILE[b.role](song, b, part), '0 0 100 100', 'art');
 
 // Fillers for covers with a gap in the mosaic.
@@ -165,7 +171,7 @@ export const ICON = {
   left: S('<path d="M19 12H5M10 7l-5 5 5 5"/>'), right: S('<path d="M5 12h14M14 7l5 5-5 5"/>'), rec: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.500" fill="currentColor"/></svg>',
   roll: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="15" r="2"/><circle cx="10.500" cy="13.500" r="3"/><circle cx="19" cy="11.500" r="4.500"/></g></svg>', star: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4 62 36 96 38 69 59 78 92 50 73 22 92 31 59 4 38 38 36Z" fill="currentColor"/></svg>',
   draw: S('<path d="M4 17c3-9 6-9 8-4s5 4 8-5"/>'), keys: S('<rect x="4" y="5" width="16" height="14" rx="1.500"/><path d="M9.300 5v14M14.700 5v14"/>'),
-  mic: S('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>'), words: S('<path d="M5 7h14M5 12h14M5 17h8"/>'),
+  mic: S('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>'), ear: S('<path d="M7 9.500a5.500 5.500 0 0 1 11 0c0 4-3.500 4.300-3.800 7.500a3 3 0 0 1-5.700 1.200"/><path d="M10 10a2.500 2.500 0 0 1 5 0c0 1.700-1.500 2-1.700 3.500"/>'), words: S('<path d="M5 7h14M5 12h14M5 17h8"/>'),
   phones: S('<path d="M4.500 15v-3a7.500 7.500 0 0 1 15 0v3"/><rect x="3.500" y="14" width="4" height="6" rx="1.500"/><rect x="16.500" y="14" width="4" height="6" rx="1.500"/>'),
   phone: S('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M12 8v6M9.500 11.500 12 14l2.500-2.500"/>'),
 };

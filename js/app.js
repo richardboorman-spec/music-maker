@@ -625,7 +625,7 @@ function takeEditor(stage, tools, nudge, switches) {
   const wave = (i, k, v) => { rows[i].firstChild.children[k].style.transform = `scaleY(${v.toFixed(2)})`; };
   const looks = () => {
     sing.replaceChildren(icon(state === 'on' ? 'stop' : 'mic'), el('span', {}, { idle: pat(me(), part).clip ? 'Sing again' : 'Sing', asking: 'Getting ready…', on: 'Stop', thinking: 'One moment…' }[state]));
-    sing.classList.toggle('live', state === 'on'); sing.disabled = state === 'thinking' || state === 'asking'; stage.closest('.editor').classList.toggle('taping', state !== 'idle'); if (state !== 'on') big.textContent = '';
+    sing.classList.toggle('live', state === 'on'); if (state !== 'idle') sing.classList.remove('wanted'); sing.disabled = state === 'thinking' || state === 'asking'; stage.closest('.editor').classList.toggle('taping', state !== 'idle'); if (state !== 'on') big.textContent = '';
   };
   const ui = (s, v, step) => {
     if (s === 'level') { const k = Math.floor(step * SLICES / LOOP); if (k >= 0 && k < SLICES) for (let q = k; q < Math.min(SLICES, k + 3); q++) wave(Math.floor(q / PER), q % PER, Math.min(1, 0.05 + v * 1.6)); return; }

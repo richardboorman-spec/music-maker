@@ -204,11 +204,15 @@ function word(an, sr, fx, m) {
 // ================================================================ fresh from the microphone
 export function resample(x, from, to = VOICE_RATE) {
   if (from === to) return Float32Array.from(x);
-  const k = from / to, cut = Math.min(1, 1 / k) * 0.94, W = Math.ceil(12 / cut), out = new Float32Array(Math.floor(x.length / k));
+  let g = from, r = to; while (r) [g, r] = [r, g % r];
+  const L = to / g, M = from / g, cut = Math.min(1, to / from) * 0.94, W = Math.ceil(12 / cut), out = new Float32Array(Math.floor(x.length * to / from)), shapes = [];
   for (let i = 0; i < out.length; i++) {
-    const c = i * k, a = Math.ceil(c - W), b = Math.floor(c + W); let v = 0;
-    for (let j = Math.max(0, a); j <= b && j < x.length; j++) { const d = j - c, z = Math.PI * d * cut; v += x[j] * (z ? Math.sin(z) / z : 1) * (0.5 + 0.5 * Math.cos(Math.PI * d / W)); }
-    out[i] = v * cut;
+    const base = Math.floor(i * M / L), ph = (i * M) % L;
+    // Only a few hundred different shapes ever come up, so each is worked out once and kept.
+    const h = shapes[ph] || (shapes[ph] = Float32Array.from({ length: 2 * W }, (_, q) => { const d = q - W + 1 - ph / L, z = Math.PI * d * cut; return cut * (z ? Math.sin(z) / z : 1) * (0.5 + 0.5 * Math.cos(Math.PI * d / W)); }));
+    const s = base - W + 1, lo = Math.max(0, -s), hi = Math.min(2 * W, x.length - s); let v = 0;
+    for (let q = lo; q < hi; q++) v += x[s + q] * h[q];
+    out[i] = v;
   }
   return out;
 }
@@ -218,7 +222,8 @@ export const CLICK = 2093; // the count-in, in Hz
    count-in, measure it. x starts when the first click was sent; returns seconds, or null if unsure. */
 export function hearClicks(x, sr, gap, clicks = 4) {
   const hop = Math.round(sr * 0.001), W = Math.round(sr * 0.012), n = Math.floor((x.length - W) / hop), e = new Float32Array(Math.max(0, n)), w = 2 * Math.PI * CLICK / sr;
-  for (let k = 0; k < n; k++) { let a = 0, b = 0, t = 0; for (let i = 0; i < W; i += 1) { const v = x[k * hop + i]; a += v * Math.cos(w * i); b += v * Math.sin(w * i); t += v * v; } e[k] = t > 1e-9 ? (a * a + b * b) / Math.sqrt(t) : 0; }
+  const C = Float32Array.from({ length: W }, (_, i) => Math.cos(w * i)), S = Float32Array.from({ length: W }, (_, i) => Math.sin(w * i));
+  for (let k = 0; k < n; k++) { let a = 0, b = 0, t = 0; for (let i = 0, j = k * hop; i < W; i++, j++) { const v = x[j]; a += v * C[i]; b += v * S[i]; t += v * v; } e[k] = t > 1e-9 ? (a * a + b * b) / Math.sqrt(t) : 0; }
   const span = 600, step = gap * 1000, sum = new Float32Array(span);
   for (let L = 0; L < span; L++) for (let c = 0; c < clicks; c++) sum[L] += Math.sqrt(e[Math.round(c * step) + L] || 0);
   let top = 0; for (let L = 1; L < span; L++) if (sum[L] > sum[top]) top = L;

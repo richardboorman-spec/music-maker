@@ -51,7 +51,8 @@ const LINES = {
 };
 export function wordsIdea(song, now) { const all = song.mood ? LINES[song.mood] : LINES.groovy, rest = all.filter(w => w.join() !== now.join()); return [...one(rest)]; }
 
-export function tuneIdea(song, block, part) {
+// from = the notes already in bar 1, if there are any, so the rest can grow out of them.
+export function tuneIdea(song, block, part, from) {
   const chords = chordsOf(song, part), per = block.scale;
   const fits = (r, bar) => rowFitsChord(song.mood, song.key, block.scale, r, chords[bar]);
   const nearFit = (r, bar) => { for (let d = 0; d < 6; d++) for (const q of [r - d, r + d]) if (q >= 0 && q < TUNE_ROWS && fits(q, bar)) return q; return r; };
@@ -67,7 +68,7 @@ export function tuneIdea(song, block, part) {
   };
   const write = (notes, bar, fix) => notes.reduce((s, [i, r]) => setAt(s, i, (fix && i % 8 === 0 ? nearFit(r, bar) : r).toString(36)), EMPTY);
   // say it, answer it, say it again, finish it
-  const rh = rhythm(), a = phrase(rh, 3 + rand(4), 0), b = phrase(chance(0.6) ? rh : rhythm(), 4 + rand(4), 1);
+  const a = from && from.length ? from : phrase(rhythm(), 3 + rand(4), 0), rh = a.map(n => n[0]), b = phrase(chance(0.6) ? rh : rhythm(), 4 + rand(4), 1);
   const end = [...a.slice(0, 2).map(([s, r]) => [s, r]), [8, chance(0.5) ? 0 : per]];
   return [write(a, 0), write(b, 1, true), write(a, 2, true), write(end, 3, false)];
 }

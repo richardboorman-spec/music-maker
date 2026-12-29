@@ -53,16 +53,23 @@ export function bassNudge(song, block, part) {
   return { say: 'Feel how it holds everything up? You can’t un-hear it now.', done: true };
 }
 
-export function tuneNudge(song, block, part, bar) {
-  const p = pat(block, part), c = p.map(s => hits(s).length), all = c.reduce((a, b) => a + b, 0);
-  if (!all) return { say: block.role === 'voice' ? 'Draw a tune and hear it sung. Bright rows fit best.' : 'Draw a tune with your finger. Bright rows fit best.' };
-  if (block.inst === 'word' && !block.clip) return { say: 'There’s a tune! Now record a word to sing it with.', word: true };
-  const first = c.findIndex(x => x > 0);
-  const free = [2, 1, 3, 0].find(i => c[i] === 0);
-  if (c[first] < 3) return { say: 'Nice start. Give it a few more notes.' };
-  if (free !== undefined && c.filter(x => x).length < 3) return { say: `Good tunes repeat themselves. Copy bar ${first + 1} into bar ${free + 1}?`, act: { label: 'Copy it', from: first, to: free } };
+// Tunes are made a bar at a time. at = the bar going round, or 4 for all of them together.
+// act = a button: { go } to another bar (or 4), or { from, to } to copy one.
+export function tuneNudge(song, block, part, at) {
+  const p = pat(block, part), c = p.map(s => hits(s).length), all = c.reduce((a, b) => a + b, 0), gap = c.indexOf(0), go = i => ({ label: i > 3 ? 'Play all 4' : `Bar ${i + 1}`, go: i });
+  if (all && block.inst === 'word' && !block.clip) return { say: 'There’s a tune! Now record a word to sing it with.', word: true };
+  if (at < 4) {
+    const other = at === 3 && c[1] ? 1 : c.findIndex((x, i) => x && i !== at), next = at < 3 && !c[at + 1] ? at + 1 : gap >= 0 && gap !== at ? gap : 4;
+    if (!c[at] && other >= 0) return { say: at === 3 ? 'Bar 4. Copy one and change the ending?' : `Bar ${at + 1}. Carry on, or start from a copy.`, act: { label: `Copy bar ${other + 1}`, from: other, to: at } };
+    if (!c[at]) return { say: block.role === 'voice' ? 'Draw a few notes and hear them sung. Bright rows fit best.' : 'Just one bar to start. Draw a few notes. Bright rows fit best.' };
+    if (c[at] < 3 && next < 4) return { say: 'Nice. Drag a note to move it. Hold it to delete it.', act: go(next) };
+    if (other >= 0 && p[other] === p[at]) return { say: `The same as bar ${other + 1}. Change a note or two, or keep it.`, act: go(next) };
+    return { say: next < 4 ? 'Change it until you like it. Then on to the next bar.' : 'Four bars! Now hear them one after another.', act: go(next) };
+  }
+  if (!all) return { say: 'Nothing here yet. Start with bar 1.', act: go(0) };
+  if (gap >= 0 && c.filter(x => x).length < 3) return { say: `Bar ${gap + 1} is empty. Fill it in?`, act: go(gap) };
   if (all > 26) return { say: 'Let it breathe. A tune needs somewhere to rest.', done: true };
-  if (p[0] !== EMPTY && p[0] === p[1] && p[1] === p[2] && p[2] === p[3]) return { say: 'It’s stuck in our heads! Now change the ending of bar 4.', goto: 3, done: true };
+  if (p[0] !== EMPTY && p[0] === p[1] && p[1] === p[2] && p[2] === p[3]) return { say: 'It’s stuck in our heads! Now change the ending.', act: go(3), done: true };
   const lastBar = [3, 2, 1, 0].find(i => c[i]), lastNote = hits(p[lastBar]).pop();
   if (!isHomeRow(song.mood, block.scale, parseInt(p[lastBar][lastNote], 36))) return { say: 'Finish on a row marked with a ring to make it sound finished. Or don’t, to keep us waiting.', done: true };
   return { say: 'That’s a tune. Try humming it.', done: true };
@@ -91,7 +98,7 @@ export function mapNudge(song) {
   if (missing === 'voice') return { say: 'Does it want a voice? Yours is the one nobody else has.', role: 'voice' };
   if (missing === 'air') return { say: 'One last touch: where does your song live?', role: 'air' };
   if (!song.named) return { say: 'That’s a whole song. It deserves a name.', name: true, done: true };
-  return { say: 'Your song. Press play, or tap any square to change it.', done: true };
+  return { say: 'Your song. Tap a square to change it, or hold one for more.', done: true };
 }
 
 // ---------------------------------------------------------------- discoveries

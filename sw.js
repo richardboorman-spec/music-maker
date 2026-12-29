@@ -1,5 +1,5 @@
 // Makes the app work without internet. Fresh files when there's a connection, saved ones when there isn't.
-const CACHE = 'musicmaker-v3';
+const CACHE = 'musicmaker-v4';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'fonts/gabarito.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   ...['app', 'ui', 'art', 'clips', 'engine', 'guide', 'ideas', 'mic', 'mic-worklet', 'render', 'song', 'synth', 'synth-worker', 'theory', 'voice'].map(f => `js/${f}.js`)];
 

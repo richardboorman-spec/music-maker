@@ -21,8 +21,8 @@ After the first visit it works without internet, singing included.
 A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Chorus, Ending along the top, and who's playing down the side. The sections are already laid out, so there's nothing to plan. One square glows, and that's where to go next.
 
 1. **Beat.** Start with the verse, the main bit. Tap dots around the wheel and the rhythm draws a shape.
-2. **Chords.** Pick a feeling, which sets the key, the chords on offer and the colours. The piano starts silent, with four empty boxes. Fill each box with a chord, then choose how that box is played: Long, Pulse, Bounce, Skip or Roll. "Same in every box" copies one to the rest.
-3. **Bass, tune, voice, air.** Up to eight players.
+2. **Chords.** Pick a feeling, which sets the key, the chords on offer and the colours. The piano starts silent, with four empty boxes. Fill each box with a chord, then choose how that box is played: Long, Pulse, Bounce, Skip or Roll. Only the boxes you've filled play, so you build it up one at a time. "Same in every box" copies one rhythm to the rest.
+3. **Bass, tune, voice, air.** Up to eight players. Tunes are made one bar at a time: bar 1 goes round by itself until you like it, then a button takes you to bar 2. **All 4** plays the whole tune. Tap a bar there to go back into it.
 4. **Chorus.** It copies the verse until you change something. The verse stays as it was.
 5. **The rest.** The app decides who rests in the intro and ending. Tap a section's name to change who plays there.
 6. **Save** and give it a name. Share it as a link that others can remix, or as a sound file.
@@ -30,6 +30,8 @@ A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Choru
 **Where am I?** The strip across the top of every instrument shows the whole song, with the part you're changing lit up. The small wheels are the beat, one for each bar, and the one you're hearing spins. Tap a wheel to hear from that bar.
 
 **What am I hearing?** The round Hear buttons switch the other players on and off while you work. Just this leaves only the one you're changing. Neither changes the song itself.
+
+**Changing things.** On the tune and bass pages, tap a dot to add a note, drag a note to move it, and hold it (or tap it) to delete it. On the beat wheel, tap a dot to add or remove it. Hold a chord box to empty it. On the song map, hold any instrument for its loudness, to leave it out, or to delete it.
 
 The line at the top always suggests a next step. The Idea button fills in a starting point to change. Undo works everywhere.
 

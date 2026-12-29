@@ -122,7 +122,7 @@ class Rig {
 
   /* Everything that happens on one sixteenth. Returns what sounded, so the pictures can dance. */
   step(song, at, time, sps) {
-    const { part, idx, bar, i, rollIn, crash, skip, active } = at, out = [];
+    const { part, idx, bar, i, rollIn, crash, skip, active, then = (bar + 1) % 4 } = at, out = [];
     const chord = song.mood ? chordsOf(song, part)[bar] : 0, beat = i % 4;
     for (const b of active) {
       if (b.role === 'beat') {
@@ -144,7 +144,7 @@ class Rig {
         const p = pat(b, part), k = bar * 16 + i; if (p.clip && i % 2 === 0 && parseInt(p.peaks[k / LOOP * SLICES], 36) > 6) out.push([b.id, k / 2]);
       } else if (isTune(b)) {
         const p = pat(b, part), c = p[bar][i]; if (c === '.' || (skip && skip.id === b.id)) continue;
-        const len = gapAfter(p[bar] + p[(bar + 1) % 4], i, 32);
+        const len = gapAfter(p[bar] + p[then], i, 32);
         const d = (b.touch === 'bouncy' ? Math.min(len, 2) * 0.5 : Math.min(len, 8) * 0.98) * sps;
         this.note(b, song, tuneNote(song.mood, song.key, b.scale, parseInt(c, 36)), time, d, wobble(beat ? 0.82 : 1, 0.1), i && [...p[bar].slice(0, i)].filter(q => q !== '.').length); out.push([b.id, bar * 16 + i]);
       }
@@ -215,9 +215,10 @@ export const songSeconds = song => songSteps(song) * 15 / song.bpm;
 
 // Where are we, and who's playing? n counts sixteenths from the top.
 // ears = { on, off }: while you're making one block you always hear it, and can hush the others.
-function locate(song, mode, part, n, ears) {
+// only = [first, last]: the bars being gone round, if it isn't all four.
+function locate(song, mode, part, n, ears, only) {
   const i = n % BAR, bar = Math.floor(n / BAR) % 4;
-  if (mode === 'loop') return { part, idx: -1, bar, i, active: song.blocks.filter(b => b.id === ears.on || (!b.mute && !ears.off.has(b.id))) };
+  if (mode === 'loop') return { part, idx: -1, bar, i, then: only && bar === only[1] ? only[0] : (bar + 1) % 4, active: song.blocks.filter(b => b.id === ears.on || (!b.mute && !ears.off.has(b.id))) };
   const idx = Math.floor(n / LOOP), here = song.parts[idx], next = song.parts[idx + 1];
   if (!here) return { landing: true, i, bar, idx: song.parts.length - 1, part: 'a', active: sounding(song, song.parts.length - 1) };
   return { part: PARTS[here.kind].uses, idx, bar, i, active: sounding(song, idx), rollIn: bar === 3 && !!next && next.fill, crash: n % LOOP === 0 && here.fill };
@@ -295,7 +296,7 @@ class Bank {
 
 // ---------------------------------------------------------------- keeping time
 export class Engine {
-  constructor(getSong) { this.getSong = getSong; this.bank = new Bank(); this.playing = false; this.events = []; this.last = null; this.airs = new Map(); this.onend = () => {}; this.said = 0; this.ears = { on: null, off: new Set() }; this.jump = null; }
+  constructor(getSong) { this.getSong = getSong; this.bank = new Bank(); this.playing = false; this.events = []; this.last = null; this.airs = new Map(); this.onend = () => {}; this.said = 0; this.ears = { on: null, off: new Set() }; this.jump = null; this.only = null; this.tick = 0; }
 
   // Phones only allow sound after a touch, so this is called from one.
   wake() {
@@ -331,6 +332,7 @@ export class Engine {
   // Settle into going round one section, without missing a beat.
   settle(part) { if (!this.playing || this.take || this.stopping) return; this.mode = 'loop'; this.part = part; }
   // Go to a bar of the loop, in time: the beat carries on and the new bar starts where the next one would have.
+  // Setting `only` to [first, last] goes round just those bars, in the same way.
   hop(bar) { if (this.playing && this.mode === 'loop' && !this.take) this.jump = bar; }
   stop() { this.playing = false; this.token = null; this.take = null; this.quiet(); }
   click(t, loud) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = CLICK; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + 0.002); g.gain.setTargetAtTime(0, t + 0.006, 0.012); o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.12); }
@@ -356,15 +358,19 @@ export class Engine {
       if (this.n < 0) { const i = this.n + BAR; if (i % 4 === 0) this.click(this.next, 0.5); this.events.push({ t: this.next, sps, n: this.n, i, bar: -1, idx: -1, count: i / 4 + 1 | 0, hits: [] }); this.n++; this.next += sps; continue; }
       const total = this.mode === 'song' ? songSteps(song) : LOOP;
       if ((this.mode === 'song' || this.take) && this.n >= total) { this.stopping = true; this.stopAt = this.next + (this.take ? TAIL : 1.6); this.tendAir(song, [], this.next); this.rig.sing(song, [], null, this.next, sps); return; }
-      if (this.jump !== null && this.n % BAR === 0) { this.n = this.jump * BAR; this.jump = null; }
-      const n = this.mode === 'loop' ? this.n % LOOP : this.n, at = locate(song, this.mode, this.part, n, this.ears);
+      const only = this.mode === 'loop' && !this.take ? this.only : null;
+      if (this.n % BAR === 0) {
+        const bar = this.n / BAR % 4; if (this.jump !== null) this.n = this.jump * BAR; else if (only && (bar < only[0] || bar > only[1])) this.n = only[0] * BAR;
+        this.jump = null;
+      }
+      const n = this.mode === 'loop' ? this.n % LOOP : this.n, at = locate(song, this.mode, this.part, n, this.ears, only);
       if (this.take) at.active = at.active.filter(b => b.id !== this.take.without);
       const t = this.next + swung(n, song.swing) * sps;
-      if (this.skip && this.skip.n === this.n) at.skip = this.skip;
+      if (this.skip && this.skip.tick === this.tick) at.skip = this.skip;
       if (at.landing) { if (at.i === 0) this.rig.land(song, at.active, t, sps); }
       this.tendAir(song, at.landing ? [] : at.active, t); this.rig.sing(song, at.landing ? [] : at.active, at.landing ? null : at, this.next, sps);
       const sounded = at.landing ? (at.i === 0 ? at.active.map(b => [b.id, 0]) : []) : this.rig.step(song, at, t, sps);
-      this.events.push({ t, sps, n, i: at.i, bar: at.bar, idx: at.idx, part: at.part, hits: sounded });
+      this.events.push({ t, sps, n, tick: this.tick++, i: at.i, bar: at.bar, idx: at.idx, part: at.part, hits: sounded });
       this.n++; this.next += sps;
     }
   }
@@ -394,12 +400,11 @@ export class Engine {
   // Which sixteenth did that tap belong to?
   nearest() {
     if (!this.playing || !this.last) return null;
-    const t = this.ctx.currentTime - this.lag(), n = this.last.n + (t - this.last.t) / this.last.sps, r = Math.round(n);
-    // this.n is the next step to be queued; the one we're seeing is behind it by whatever is still queued up.
-    return { n: ((r % LOOP) + LOOP) % LOOP, abs: this.n - this.events.length - 1 + (r - this.last.n) };
+    const t = this.ctx.currentTime - this.lag(), past = Math.round((t - this.last.t) / this.last.sps), [a, b] = this.only || [0, 3], from = a * BAR, long = (b - a + 1) * BAR;
+    return { n: from + (((this.last.n + past - from) % long) + long) % long, tick: this.last.tick + past };
   }
   // Don't play a freshly tapped note twice.
-  hush(id, lane, abs) { this.skip = { id, lane, n: abs }; }
+  hush(id, lane, tick) { this.skip = { id, lane, tick }; }
 
   // ---------------------------------------------------------------- saving a sound file
   async bounce(song, progress = () => {}) {

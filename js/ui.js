@@ -75,6 +75,8 @@ export function choice(options, value, on, label) { // a row of either/or button
    whether this stroke draws or rubs out, `paint` applies it to each new spot. */
 export function paintable(node, spot, begin, paint, end) {
   let mode = null, last = null, id = null, before = null;
+  // Otherwise a quick stroke counts as flicking the page, and the browser swallows the next tap somewhere else.
+  node.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   const where = e => { const r = node.getBoundingClientRect(); return spot((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, r); };
   node.addEventListener('pointerdown', e => {
     if (id !== null || (e.pointerType === 'mouse' && e.button)) return;
@@ -88,6 +90,19 @@ export function paintable(node, spot, begin, paint, end) {
     const s = where(e); if (!s || s.key === last) return;
     last = s.key; paint(s, mode, before); before = s;
   });
-  const stop = e => { if (e.pointerId !== id) return; id = null; last = null; if (end) end(mode); };
+  const stop = e => { if (e.pointerId !== id) return; id = null; last = null; if (end) end(mode, e.type === 'pointercancel'); };
   node.addEventListener('pointerup', stop); node.addEventListener('pointercancel', stop);
+}
+
+// Press and hold. A short press is still an ordinary tap, and scrolling isn't a hold.
+export const HOLD = 520;
+export const buzz = () => { try { navigator.vibrate(14); } catch { /* not every device can */ } };
+export function hold(node, act) {
+  let timer = 0, from = null, held = false;
+  const off = () => { clearTimeout(timer); from = null; node.classList.remove('holding'); };
+  node.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button) return; held = false; from = [e.clientX, e.clientY]; node.classList.add('holding'); clearTimeout(timer); timer = setTimeout(() => { off(); held = true; buzz(); act(); }, HOLD); });
+  node.addEventListener('pointermove', e => { if (from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 12) off(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) node.addEventListener(ev, off);
+  node.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  return node;
 }

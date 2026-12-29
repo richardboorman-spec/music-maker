@@ -76,6 +76,7 @@ export function finish(out, sr, level, fade = 0.02) {
   for (let i = 0; i < n; i++) out[out.length - 1 - i] *= i / n;
   return out;
 }
+export const HELD = 4.4; // seconds. Long enough to hold a whole bar at the slowest speed.
 export const buf = (sec, sr) => new Float32Array(Math.ceil(sec * sr));
 export function burst(out, sr, r, amp, tau, at = 0, filters = [], attack = 0) {
   const n = noiseFrom(r), s = Math.floor(at * sr), end = Math.min(out.length, s + Math.ceil(tau * 7 * sr));
@@ -217,7 +218,7 @@ const PITCHED = {
     return finish(o, sr, 0.62, 0.6);
   },
   deep(m, sr) {
-    const f = hz(m), o = buf(2.6, sr), w = TAU * f / sr;
+    const f = hz(m), o = buf(HELD, sr), w = TAU * f / sr;
     for (let i = 0; i < o.length; i++) {
       const t = i / sr, p = w * i;
       const v = Math.sin(p) + 0.32 * Math.sin(2 * p) * Math.exp(-t / 0.5) + 0.16 * Math.sin(3 * p) * Math.exp(-t / 0.25);
@@ -236,7 +237,7 @@ const PITCHED = {
     return finish(o, sr, 0.85, 0.3);
   },
   rubber(m, sr) {
-    const f = hz(m), o = buf(2.4, sr), a = sawOsc(0.1), b = sawOsc(0.6);
+    const f = hz(m), o = buf(HELD, sr), a = sawOsc(0.1), b = sawOsc(0.6);
     let ic1 = 0, ic2 = 0; const k = 1 / 1.9;
     for (let i = 0; i < o.length; i++) {
       const t = i / sr, x = (a(f / sr) + b(f * 1.004 / sr) * 0.6) * 0.5 + 0.5 * Math.sin(TAU * f * t);
@@ -260,7 +261,7 @@ const PITCHED = {
     return finish(o, sr, 0.85, 0.2);
   },
   flute(m, sr, r) {
-    const f = hz(m), o = buf(3.4, sr), n = noiseFrom(r), b1 = filt('bp', f, 3, sr), b2 = filt('bp', f * 2.6, 1.2, sr);
+    const f = hz(m), o = buf(HELD, sr), n = noiseFrom(r), b1 = filt('bp', f, 3, sr), b2 = filt('bp', f * 2.6, 1.2, sr);
     let p = 0;
     for (let i = 0; i < o.length; i++) {
       const t = i / sr, vd = Math.min(1, Math.max(0, (t - 0.18) / 0.35)), vib = Math.sin(TAU * 5.1 * t);
@@ -272,7 +273,7 @@ const PITCHED = {
     return finish(o, sr, 0.55, 0.4);
   },
   synth(m, sr) {
-    const f = hz(m), o = buf(2.8, sr), a = sawOsc(0), b = sawOsc(0.4), c = sawOsc(0.5);
+    const f = hz(m), o = buf(HELD, sr), a = sawOsc(0), b = sawOsc(0.4), c = sawOsc(0.5);
     let ic1 = 0, ic2 = 0; const k = 1 / 1.3;
     for (let i = 0; i < o.length; i++) {
       const t = i / sr, v = 1 + 0.003 * Math.min(1, t / 0.4) * Math.sin(TAU * 5.4 * t);

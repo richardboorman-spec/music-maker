@@ -39,7 +39,7 @@ const SINGER = {
 };
 
 function sing(who, syl, m, sr, r) {
-  const S = SINGER[who], [c, v1, v2, turn] = SYLLABLE[syl], st = START[c], f0 = hz(m), out = buf(2.7, sr), B = 32;
+  const S = SINGER[who], [c, v1, v2, turn] = SYLLABLE[syl], st = START[c], f0 = hz(m), out = buf(3.4, sr), B = 32; // a big breath, but not an endless one
   S.cents.forEach((ct, n) => {
     const size = (S.sizes || [S.size])[n], late = Math.floor((S.late || [0])[n] * sr), base = f0 * Math.pow(2, ct / 1200);
     const saw = sawOsc(r()), saw2 = sawOsc(0.5), noise = noiseFrom(r), tilt = filt('lp', 1500, 0.6, sr), body = filt('lp', Math.max(260, base * 1.3), 0.7, sr);

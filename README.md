@@ -2,7 +2,7 @@
 
 Build your own songs, one sound at a time. Works on Fire tablets, Android phones and tablets, iPhones, iPads and computers.
 
-**Address once published:** https://goalmouthscramble.github.io/Music%20Maker/
+**Address:** to be added once Music Maker has a repository and website of its own.
 
 No accounts, no adverts, no tracking. Songs are kept on the device they were made on, and so are recordings of your voice. A voice only leaves the device if you make a sound file of a song and send it to someone.
 
@@ -31,7 +31,9 @@ A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Choru
 
 **What am I hearing?** The round Hear buttons switch the other players on and off while you work. Just this leaves only the one you're changing. Neither changes the song itself.
 
-**Changing things.** On the tune and bass pages, tap a dot to add a note, drag a note to move it, and hold it (or tap it) to delete it. On the beat wheel, tap a dot to add or remove it. Hold a chord box to empty it. On the song map, hold any instrument for its loudness, to leave it out, or to delete it.
+**Long and short notes.** On the tune, bass and singer pages, tap a dot for a short note, or slide along a row for a long one. A note lasts exactly as long as it looks. On the Play keys, a note lasts as long as you hold the key, and Record keeps that length.
+
+**Changing things.** Drag a note to move it, or drag its end to make it longer or shorter. Hold a note (or tap it) to delete it. On the beat wheel, tap a dot to add or remove it. Hold a chord box to empty it. On the song map, hold any instrument for its loudness, to leave it out, or to delete it.
 
 The line at the top always suggests a next step. The Idea button fills in a starting point to change. Undo works everywhere.
 
@@ -62,7 +64,7 @@ There is nothing to build: these files are the app.
 | `js/render.js`, `js/synth-worker.js` | Make sounds in the background so the screen stays smooth |
 | `js/engine.js` | Timing, mixing and saving sound files |
 | `js/song.js` | What a song is, saving, and share links |
-| `js/guide.js` | The suggestions and the 24 discoveries |
+| `js/guide.js` | The suggestions and the 25 discoveries |
 | `js/ideas.js` | The Idea button |
 | `js/art.js` | Tiles, covers and icons |
 | `js/app.js`, `js/ui.js` | The screens |

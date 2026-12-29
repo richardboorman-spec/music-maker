@@ -5,7 +5,7 @@ import { impulse } from './synth.js';
 import { render } from './render.js';
 import { HEAD, TAIL, CLICK } from './voice.js';
 import { clips } from './clips.js';
-import { PARTS, pat, chordsOf, chordIn, blockEmpty, isTake, isTune, SLICES } from './song.js';
+import { PARTS, pat, chordsOf, chordIn, blockEmpty, isTake, isTune, SLICES, isNote, hits, lasts, nextNote, loose } from './song.js';
 
 const ROOM = { beat: 0.07, chords: 0.26, bass: 0.03, tune: 0.3, voice: 0.2, air: 0.04 };
 const ECHO = { tune: 0.14, voice: 0.09 };
@@ -136,17 +136,16 @@ class Rig {
       } else if (b.role === 'chords') {
         const c = chordIn(song, b, part, bar); if (c && this.comp(b, song, c.chord, c.how, i, time, sps)) out.push([b.id, bar]);
       } else if (b.role === 'bass') {
-        const p = pat(b, part), c = p[i]; if (c === '.') continue;
-        const len = gapAfter(p, i, 16);
-        const d = (b.touch === 'bouncy' ? Math.min(len, 2) * 0.55 : Math.min(len, 8) * 0.96) * sps;
+        const p = pat(b, part), c = p[i]; if (!isNote(c)) continue;
+        const d = length(p, i) * (b.touch === 'bouncy' ? 0.55 : 0.96) * sps;
         this.note(b, song, bassNote(song.mood, song.key, chord, +c), time, d, wobble(beat ? 0.86 : 1, 0.08)); out.push([b.id, i]);
       } else if (isTake(b)) { // the sound comes from sing(); this is for the pictures
         const p = pat(b, part), k = bar * 16 + i; if (p.clip && i % 2 === 0 && parseInt(p.peaks[k / LOOP * SLICES], 36) > 6) out.push([b.id, k / 2]);
       } else if (isTune(b)) {
-        const p = pat(b, part), c = p[bar][i]; if (c === '.' || (skip && skip.id === b.id)) continue;
-        const len = gapAfter(p[bar] + p[then], i, 32);
-        const d = (b.touch === 'bouncy' ? Math.min(len, 2) * 0.5 : Math.min(len, 8) * 0.98) * sps;
-        this.note(b, song, tuneNote(song.mood, song.key, b.scale, parseInt(c, 36)), time, d, wobble(beat ? 0.82 : 1, 0.1), i && [...p[bar].slice(0, i)].filter(q => q !== '.').length); out.push([b.id, bar * 16 + i]);
+        const p = pat(b, part), c = p[bar][i]; if (!isNote(c) || (skip && skip.id === b.id)) continue;
+        // One bar going round by itself: a note stops at the end of it, even if it's written to carry on.
+        const d = length(p[bar] + (then === bar ? loose(p[then]) : p[then]), i) * (b.touch === 'bouncy' ? 0.5 : 0.98) * sps;
+        this.note(b, song, tuneNote(song.mood, song.key, b.scale, parseInt(c, 36)), time, d, wobble(beat ? 0.82 : 1, 0.1), i && hits(p[bar].slice(0, i)).length); out.push([b.id, bar * 16 + i]);
       }
     }
     const kit = (rollIn || crash) && song.blocks.find(b => b.role === 'beat' && !b.mute);
@@ -202,7 +201,8 @@ class Rig {
   }
 }
 
-function gapAfter(p, i, max) { for (let k = 1; k < max; k++) if (p[(i + k) % p.length] !== '.') return k; return max; }
+// How long a note sounds, in steps: as long as it's written. The very shortest ring a touch longer if there's room.
+const length = (s, i) => Math.max(lasts(s, i), nextNote(s, i, 2));
 
 // Swing stretches the first half of each beat and squeezes the second.
 export function swung(i, swing) {
@@ -237,7 +237,7 @@ export function keysFor(song) {
       if (b.role === 'bass') chords.forEach(c => [0, 1, 2, 3, 4].forEach(r => k.add(noteKey(b, bassNote(song.mood, song.key, c, r)))));
       if (isTune(b)) {
         const note = (r, nth) => k.add(noteKey(b, tuneNote(song.mood, song.key, b.scale, r), nth));
-        if (b.role === 'voice') for (const p of [b.a, b.b]) if (p) for (const bar of p) [...bar].filter(c => c !== '.').forEach((c, nth) => note(parseInt(c, 36), nth)); // what's needed first, first
+        if (b.role === 'voice') for (const p of [b.a, b.b]) if (p) for (const bar of p) hits(bar).forEach((i, nth) => note(parseInt(bar[i], 36), nth)); // what's needed first, first
         for (let nth = 0; nth < (b.role === 'voice' ? SAYS[b.say].say.length : 1); nth++) for (let r = 0; r < 11; r++) note(r, nth);
       }
     }
@@ -396,6 +396,13 @@ export class Engine {
   // Playing by hand.
   tapDrum(b, lane) { this.wake(); this.bank.want([`d:${b.inst}:${lane}`]).then(() => this.rig.drum(b, this.getSong(), lane, this.ctx.currentTime, 1)); }
   tapNote(b, midi, sec = 0.35) { this.wake(); const s = this.getSong(); const nth = this.said++; this.bank.want([noteKey(b, midi, nth)]).then(() => this.rig.note(b, s, midi, this.ctx.currentTime, sec, 0.9, nth)); }
+  // A key held down sounds until it's let go. Gives back the letting go.
+  holdNote(b, midi) {
+    this.wake(); const s = this.getSong(), key = noteKey(b, midi, this.said++), long = INST[b.inst].sustain; let v = null, done = false, from = 0;
+    const end = () => { if (!v) return; const t = Math.max(this.ctx.currentTime, from + (long ? 0.16 : 0.5)), rel = long ? 0.09 : 0.16; v.g.gain.setTargetAtTime(0, t, rel); v.s.stop(t + rel * 7); };
+    this.bank.want([key]).then(() => { from = this.ctx.currentTime; v = this.rig.voice(key, this.rig.chain(b, s).in, from, { vel: 0.9 }); if (done) end(); });
+    return () => { done = true; end(); };
+  }
   tapChord(b, chord, sec = 0.9) { const s = this.getSong(); chordVoicing(s.mood, s.key, chord).forEach(m => this.tapNote(b, m, sec)); }
   // Which sixteenth did that tap belong to?
   nearest() {

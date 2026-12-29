@@ -12,8 +12,8 @@ import { MOODS, ROLES, LANES, STYLES, STYLE_OF, SAYS, VOICES, TUNE_ROWS, BASS_RO
   Every pattern has a verse version (a) and, once something is changed, a chorus version (b).
     beat  { boom, crack, tick, tss, pop } each a 16 character string, 'x' = hit
     chords four letters, how each bar is played (l p b s r, '.' = this instrument rests)
-    bass  16 characters, '.' or a row 0-4
-    tune  four strings of 16, '.' or a row in base 36
+    bass  16 characters: '.' nothing, a row 0-4 where a note starts, '-' while it's still being held
+    tune  four strings of 16, the same way, with the row in base 36. A held note can carry on into the next bar
     voice the same as a tune, for a singer or a recorded word. For your own voice:
           { clip, was, key, slide, peaks, words }: which recording, the speed and key it was sung at,
           a nudge in milliseconds, its picture, and four lines of words. The sound itself is in clips.js.
@@ -39,7 +39,7 @@ export const clone = o => JSON.parse(JSON.stringify(o));
 
 export function newSong() {
   return {
-    v: 2, id: uid() + uid(), name: '', named: false, bpm: 100, swing: 0, mood: null, key: 0,
+    v: 3, id: uid() + uid(), name: '', named: false, bpm: 100, swing: 0, mood: null, key: 0,
     prog: { a: '....', b: null }, blocks: [], parts: planParts(),
     made: Date.now(), updated: Date.now(),
   };
@@ -85,7 +85,33 @@ export function putChord(song, b, part, bar, chord, how) {
   if (!none || only) song.prog[part] = setAt(progOf(song, part), bar, none ? '.' : String(chord));
   b[part] = setAt(pat(b, part), bar, none ? '.' : STYLES[how].key);
 }
-export const hits = s => [...s].reduce((a, c, i) => (c !== '.' && a.push(i), a), []);
+// ---------------------------------------------------------------- notes, and how long they last
+export const isNote = c => c !== '.' && c !== '-';
+export const hits = s => [...s].reduce((a, c, i) => (isNote(c) && a.push(i), a), []);
+// These all take a whole pattern as one string that goes round and round: 16 for the bass, 64 for a tune.
+export const whole = p => (Array.isArray(p) ? p.join('') : p);
+export const inBars = s => s.match(/.{16}/g);
+export const lasts = (s, i) => { let n = 1; while (n < s.length && s[(i + n) % s.length] === '-') n++; return n; };
+export const nextNote = (s, i, most) => { let k = 1; while (k < most && !isNote(s[(i + k) % s.length])) k++; return k; };
+// Which note is sounding at this step? Where it starts, or -1.
+export const noteAt = (s, i) => { for (let k = 0, j = i; k < s.length; k++, j = (j || s.length) - 1) { if (isNote(s[j])) return j; if (s[j] === '.') return -1; } return -1; };
+export const rub = (s, i) => { for (let k = lasts(s, i); k--;) s = setAt(s, (i + k) % s.length, '.'); return s; };
+// Put a note in. Anything it lands on gives way, and a longer note already sounding stops there.
+export function lay(s, i, row, len = 1) {
+  const n = s.length; let k = 0; for (; k < len; k++) s = setAt(s, (i + k) % n, k ? '-' : row.toString(36));
+  for (; k < n && s[(i + k) % n] === '-'; k++) s = setAt(s, (i + k) % n, '.'); return s;
+}
+// A '-' with no note in front of it means nothing.
+const mend = s => { for (let i = 0; i < s.length; i++) if (s[i] === '-' && noteAt(s, i) < 0) s = setAt(s, i, '.'); return s; };
+// Let every note last until the next one, up to half a bar (and no further than the edge, if there is one).
+export const ringOn = (s, edge = Infinity) => hits(s).reduce((q, i) => lay(q, i, parseInt(s[i], 36), Math.min(nextNote(s, i, 8), edge - i)), s);
+// One bar by itself, without whatever was held over from the bar before.
+export const loose = s => s.replace(/^-+/, m => '.'.repeat(m.length));
+// Swap one bar of a tune for another. Notes held over from the bar before stay behind.
+export function setBar(p, bar, s) {
+  const q = [...p], next = (bar + 1) % 4; q[bar] = loose(s); q[next] = loose(q[next]);
+  return inBars(mend(whole(q)));
+}
 export const blockEmpty = b => {
   if (b.role === 'air') return false;
   if (isTake(b)) return [b.a, b.b].every(p => !p || !p.clip);
@@ -122,7 +148,7 @@ export function arrange(song) {
 // ---------------------------------------------------------------- tidy anything loaded or received
 const clampN = (v, lo, hi, d) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
 const row16 = (s, max) => (typeof s === 'string' && s.length === 16
-  ? [...s].map(c => { const n = parseInt(c, 36); return n >= 0 && n < max ? c : '.'; }).join('') : EMPTY);
+  ? [...s].map(c => { const n = parseInt(c, 36); return c === '-' || (n >= 0 && n < max) ? c : '.'; }).join('') : EMPTY);
 const pick = (v, set, d) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(set, v) ? v : d);
 
 const CLIP = /^[a-z0-9]{4,24}$/, clipId = v => (typeof v === 'string' && CLIP.test(v) ? v : null);
@@ -138,17 +164,19 @@ function cleanPattern(role, p, inst) {
     return [l.id, typeof s === 'string' && s.length === 16 ? s.replace(/[^x]/g, '.') : EMPTY];
   }));
   if (role === 'chords') return typeof p === 'string' && /^[lpbsr.]{4}$/.test(p) ? p : '....';
-  if (role === 'bass') return row16(p, BASS_ROWS);
-  if (role === 'tune' || role === 'voice') return [0, 1, 2, 3].map(i => row16(Array.isArray(p) ? p[i] : null, TUNE_ROWS));
+  if (role === 'bass') return mend(row16(p, BASS_ROWS));
+  if (role === 'tune' || role === 'voice') return inBars(mend([0, 1, 2, 3].map(i => row16(Array.isArray(p) ? p[i] : null, TUNE_ROWS)).join('')));
   return null;
 }
 const cleanProg = (p, first) => (typeof p === 'string' && /^[0-5.]{4}$/.test(p) ? p : first);
 // Songs from the first version: an empty bar meant "same chord again", and one way of playing did for every bar.
 const spellOut = p => { let last = '0'; return [...p].map(c => (c === '.' ? last : (last = c))).join(''); };
+// Until the third version, smooth notes rang on by themselves. Write that down, so old songs sound the same.
+const heldOn = p => p && (Array.isArray(p) ? inBars(ringOn(whole(p))) : ringOn(p));
 
 export function tidy(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const s = newSong(), seen = new Set(), old = raw.v !== 2;
+  const s = newSong(), seen = new Set(), dots = raw.v !== 3, old = dots && raw.v !== 2;
   if (typeof raw.id === 'string' && /^[a-z0-9]{4,24}$/.test(raw.id)) s.id = raw.id;
   s.name = typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
   s.named = !!raw.named && !!s.name;
@@ -168,6 +196,7 @@ export function tidy(raw) {
     if ('fx' in n) n.fx = pick(b.fx, VOICES, 'plain');
     if ('say' in n) { n.say = pick(b.say, SAYS, 'la'); n.clip = clipId(b.clip); }
     n.a = cleanPattern(role, b.a, n.inst); n.b = b.b ? cleanPattern(role, b.b, n.inst) : null;
+    if (dots && n.touch === 'smooth') { n.a = heldOn(n.a); n.b = heldOn(n.b); }
     if (old && role === 'chords') { n.a = STYLES[pick(b.style, STYLES, 'long')].key.repeat(4); n.b = null; }
     return n;
   }).filter(Boolean);

@@ -1,5 +1,5 @@
 import { LANES, ROLES, ORDER, INST, SAYS, VOICES, MOODS, MOOD_ORDER, STYLES, TUNE_ROWS, BASS_ROWS, BASS_NAMES, chordName, keyName, tuneNote, tuneName, bassNote, isHomeRow, rowFitsChord, convertRow, tempoWord } from './theory.js';
-import { EMPTY, PARTS, MAX_BLOCKS, planParts, usesOf, arrange, newSong, newBlock, blankPattern, pat, progOf, chordsOf, chordIn, putChord, setAt, hits, blockEmpty, songEmpty, editable, clone, tidy, uid, isTake, isTune, wordsIn, cleanWords, SLICES, shelf, found, prefs, clipsIn, toLink, fromLink, inventName } from './song.js';
+import { EMPTY, PARTS, MAX_BLOCKS, planParts, usesOf, arrange, newSong, newBlock, blankPattern, pat, progOf, chordsOf, chordIn, putChord, setAt, hits, isNote, lasts, noteAt, lay, rub, whole, inBars, setBar, ringOn, blockEmpty, songEmpty, editable, clone, tidy, uid, isTake, isTune, wordsIn, cleanWords, SLICES, shelf, found, prefs, clipsIn, toLink, fromLink, inventName } from './song.js';
 import { beatIdea, chordIdea, rhythmIdea, bassIdea, tuneIdea, wordsIdea } from './ideas.js';
 import { beatNudge, chordNudge, bassNudge, tuneNudge, takeNudge, mapNudge, hint, DISCOVERIES, newlyTrue } from './guide.js';
 import { Engine, LOOP, songSeconds } from './engine.js';
@@ -35,7 +35,7 @@ function goBack() {
 }
 // Discoveries borrow the nudge's space for a few seconds, one at a time, and only when
 // they're about what's on screen. They never cover a button, or an instruction someone still needs.
-const ABOUT = { beat: ['downbeat', 'backbeat', 'four', 'synco'], chords: ['major', 'minor', 'prog', 'cadence', 'arp'], bass: ['pocket', 'octave', 'staccato'], tune: ['motif', 'leap', 'staccato', 'harmony'], voice: ['lyrics', 'rhyme', 'scat', 'overdub', 'harmony', 'motif', 'leap'] };
+const ABOUT = { beat: ['downbeat', 'backbeat', 'four', 'synco'], chords: ['major', 'minor', 'prog', 'cadence', 'arp'], bass: ['pocket', 'octave', 'staccato', 'sustain'], tune: ['motif', 'leap', 'staccato', 'sustain', 'harmony'], voice: ['lyrics', 'rhyme', 'scat', 'overdub', 'harmony', 'motif', 'leap', 'sustain'] };
 let finding = null, looking = 0, settled = false; const deeds = new Set();
 function discover(...ids) { ids.forEach(i => deeds.add(i)); clearTimeout(looking); looking = setTimeout(lookForFinds, 1100); }
 function lookForFinds() {
@@ -49,7 +49,7 @@ function lookForFinds() {
 function endFind() { if (!finding) return; clearTimeout(finding.until); finding = null; if (live.refresh) live.refresh(); clearTimeout(looking); looking = setTimeout(lookForFinds, 4000); }
 
 // ================================================================ getting about
-function go(name, opts = {}) { if (taping) taping.cancel(); closeSheet(); if (finding) { clearTimeout(finding.until); finding = null; } settled = false; preview = null; view = { name, ...opts }; engine.ears = { on: name === 'editor' ? opts.block : null, off: new Set() }; engine.only = null; tuneBar = null; if (name === 'editor') engine.settle(part); if (name !== 'home') arm(); render(); window.scrollTo(0, 0); }
+function go(name, opts = {}) { if (taping) taping.cancel(); if (lift) lift(); lift = null; closeSheet(); if (finding) { clearTimeout(finding.until); finding = null; } settled = false; preview = null; view = { name, ...opts }; engine.ears = { on: name === 'editor' ? opts.block : null, off: new Set() }; engine.only = null; tuneBar = null; if (name === 'editor') engine.settle(part); if (name !== 'home') arm(); render(); window.scrollTo(0, 0); }
 let armed = false;
 function arm() { if (armed) return; try { history.pushState({ mm: 1 }, ''); armed = true; } catch { /* not allowed in some embeds */ } }
 window.addEventListener('popstate', () => { armed = false; if (view.name === 'home' && !sheetOpen()) return; if (sheetOpen()) closeSheet(); else up(); if (view.name !== 'home') arm(); });
@@ -381,13 +381,14 @@ SCREENS.editor = () => {
 function idea(b) {
   if (taping) return;
   if (isTake(b)) return change(() => writeWords(b, wordsIdea(song, pat(b, part).words)));
+  const ring = p => (b.touch === 'smooth' ? ringOn(p, 16) : p); // smooth notes run into each other, bouncy ones don't
   change(s => {
     if (b.role === 'beat') { const p = beatIdea(); if (part === 'b') b.b = p; else b.a = p; }
     if (b.role === 'chords') { if (s.blocks.filter(x => x.role === 'chords').length < 2 || progOf(s, part).includes('.')) s.prog[part] = chordIdea(s); b[part] = rhythmIdea(); }
-    if (b.role === 'bass') { const p = bassIdea(s, part); if (part === 'b') b.b = p; else b.a = p; }
+    if (b.role === 'bass') { b[part] = ring(bassIdea(s, part)); }
     if (isTune(b)) { // one bar at a time, so nothing you've already made is lost
-      const now = editable(b, part), start = hits(now[0]).map(i => [i, parseInt(now[0][i], 36)]), p = tuneIdea(s, b, part, tuneBar && tuneBar < ALL ? start : null);
-      p.forEach((x, i) => { if (tuneBar === ALL || i === tuneBar) now[i] = x; });
+      const now = pat(b, part), start = hits(now[0]).map(i => [i, parseInt(now[0][i], 36)]), p = tuneIdea(s, b, part, tuneBar && tuneBar < ALL ? start : null);
+      b[part] = tuneBar === ALL ? p.map(ring) : setBar(now, tuneBar, ring(p[tuneBar]));
     }
   });
   startIfQuiet();
@@ -399,13 +400,13 @@ function tweakSheet(b) {
   if (isTake(b) && pat(b, part).clip) items.push(slider('Timing', pat(b, part).slide, -300, 300, (v, done) => { pat(b, part).slide = Math.abs(v) < 12 ? 0 : v; if (done) prefs.set('slide', pat(b, part).slide); later(done); }, v => (Math.abs(v) < 12 ? 'As you sang it' : `${Math.abs(v)} ms ${v < 0 ? 'earlier' : 'later'}`), ['Earlier', 'Later']));
   if ('touch' in b) items.push(el('div', { cls: 'field' }, el('b', {}, 'Touch'), choice([['smooth', 'Smooth'], ['bouncy', 'Bouncy']], b.touch, v => change(() => { b.touch = v; }), 'Touch')));
   if ('scale' in b) items.push(el('div', { cls: 'field' }, el('b', {}, 'Notes to choose from'), choice([['5', '5, always friendly'], ['7', '7, more colours']], String(b.scale), v => change(() => {
-    const to = +v; for (const k of ['a', 'b']) if (b[k]) b[k] = b[k].map(s => [...s].map(c => (c === '.' ? c : convertRow(song.mood, b.scale, to, parseInt(c, 36)).toString(36))).join('')); b.scale = to;
+    const to = +v; for (const k of ['a', 'b']) if (b[k]) b[k] = b[k].map(s => [...s].map(c => (!isNote(c) ? c : convertRow(song.mood, b.scale, to, parseInt(c, 36)).toString(36))).join('')); b.scale = to;
   }), 'Notes')));
   if (b.role === 'bass' || isTune(b)) items.push(el('div', { cls: 'field' }, el('b', {}, 'Steps in a bar'), choice([['8', '8'], ['16', '16, for fast fingers']], fine ? '16' : '8', v => { fine = v === '16'; render(); }, 'Steps')));
   items.push(el('div', { cls: 'items' }, el('button', { cls: 'item', onclick: speedSheet }, icon('speed'), 'Speed and swing'),
     part === 'b' && (b.b || (b.role === 'chords' && song.prog.b)) && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords') s.prog.b = null; b.b = null; }); closeSheet(); } }, icon('copy'), 'Go back to the verse version'),
     song.blocks.length > 1 && el('button', { cls: 'item', onclick: () => { change(() => { b.mute = !b.mute; }); closeSheet(); } }, icon(b.mute ? 'sound' : 'mute'), b.mute ? 'Bring it back' : 'Leave it out for now'),
-    isTune(b) && tuneBar !== null && tuneBar < ALL && el('button', { cls: 'item', onclick: () => { change(() => { editable(b, part)[tuneBar] = EMPTY; }); closeSheet(); } }, icon('close'), `Rub out bar ${tuneBar + 1}`),
+    isTune(b) && tuneBar !== null && tuneBar < ALL && el('button', { cls: 'item', onclick: () => { change(() => { b[part] = setBar(pat(b, part), tuneBar, EMPTY); }); closeSheet(); } }, icon('close'), `Rub out bar ${tuneBar + 1}`),
     b.role !== 'air' && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords' && s.blocks.filter(x => x.role === 'chords').length < 2) s.prog[part] = '....'; b[part] = blankPattern(b.role, b.inst); }); closeSheet(); } }, icon('close'), 'Rub it all out'),
     el('button', { cls: 'item danger', onclick: () => { change(s => { s.blocks = s.blocks.filter(x => x.id !== b.id); s.parts.forEach(p => { p.off = p.off.filter(i => i !== b.id); }); }, { redraw: false }); if (engine.rig) engine.rig.drop(b.id); if (!song.blocks.length) halt(); go('studio'); } }, icon('bin'), 'Delete it from the song')));
   sheet(INST[b.inst].name, items);
@@ -510,79 +511,85 @@ function chordEditor(stage, tools, nudge, switches, turn) {
   };
 }
 
-// ---------------------------------------------------------------- the dot grid shared by bass and tune
-/* Tap a dot to add a note, or keep going to draw a line of them. The solid shape is the note: drag it to
-   move it, hold it (or tap it) to take it out. The thin trail behind it is only how long it rings.
+// ---------------------------------------------------------------- the grid shared by bass and tune
+/* What you see is what you hear: each shape is one note, as long as it lasts.
+   Tap for a short note. Slide along a row for a long one, or across the rows to draw a line of them.
+   Drag a note to move it, or its end to stretch it. Hold it (or tap it) to take it out.
+   read and write deal in the whole pattern as one string, and first() is the bar on show.
    open(bar) makes it a picture instead: touching a bar goes there. */
-function noteGrid({ rows, bars, first, read, write, midi, label, tint, homeRow, ghosts, open }) {
+function noteGrid({ rows, bars, first = () => 0, read, write, midi, label, tint, homeRow, ghosts, open }) {
   const cols = fine ? 16 : 8, per = 16 / cols, total = bars * 16;
   const field = el('div', { cls: `field-grid ${bars > 1 ? 'many' : ''}`, style: `--rows:${rows};--cols:${cols * bars};--bars:${bars}` }), back = el('div', { cls: 'lanes' }), notes = el('div', { cls: 'notes' }), head = el('div', { cls: 'playhead' });
-  field.append(back, notes, head); let stroke = null, grab = null;
-  const at = (step) => [first() + Math.floor(step / 16), step % 16], row = r => `top:${(rows - 1 - r) / rows * 100}%`, span = (s, len) => `left:${s / total * 100}%;width:${len / total * 100}%`;
+  field.append(back, notes, head); let hand = null; // what the finger is up to, while there is one
+  const top = () => first() * 16, place = (s, len, r) => `left:${s / total * 100}%;width:${len / total * 100}%;top:${(rows - 1 - r) / rows * 100}%`;
   const draw = () => {
-    const smooth = blockOf(view.block).touch === 'smooth'; const bg = [];
+    const p = read(), o = top(), bg = [], over = p[o] === '-' ? parseInt(p[noteAt(p, o)], 36) : -1;
     for (let r = rows - 1; r >= 0; r--) for (let k = 0; k < bars; k++) bg.push(el('i', { cls: `${tint(r, first() + k) ? 'fits' : ''} ${homeRow(r) ? 'homerow' : ''}` }));
     back.replaceChildren(...bg);
-    const all = []; for (let s = 0; s < total; s++) { const [bar, i] = at(s), c = read(bar)[i]; if (c !== '.') all.push([s, parseInt(c, 36)]); }
-    const trails = all.map(([s, r], k) => [s, r, Math.min((k + 1 < all.length ? all[k + 1][0] : total) - s, 8)]).filter(x => smooth && x[2] > per);
-    notes.replaceChildren(...trails.map(([s, r, len]) => el('i', { cls: 'trail', style: `${span(s, len)};${row(r)}` })),
-      ...all.map(([s, r]) => el('span', { cls: `note ${homeRow(r) ? 'home' : ''} ${grab && grab.now === s && !grab.gone ? (grab.moved ? 'lifted' : 'held') : ''}`, data: { step: s }, style: `${span(s, per)};${row(r)}` }, el('em', {}, label(r)))),
-      ...(ghosts ? ghosts().map(([s, r]) => el('span', { cls: 'note ghost', style: `${span(s, per)};${row(r)}` })) : []));
+    notes.replaceChildren(...(over < 0 ? [] : [el('i', { cls: `note tail ${homeRow(over) ? 'home' : ''}`, style: place(0, lasts(p, o), over) })]),
+      ...hits(p.slice(o, o + total)).map(n => { const r = parseInt(p[o + n], 36), len = lasts(p, o + n), w = Math.min(len, total - n), mine = hand && hand.now === n;
+        return el('span', { cls: `note ${homeRow(r) ? 'home' : ''} ${w > per ? 'long' : ''} ${len > w ? 'on' : ''} ${mine ? (hand.doing === 'wait' ? 'held' : 'lifted') : ''}`, data: { step: n, len: w }, style: place(n, w, r) }, el('em', { style: `width:${Math.min(100, per / w * 100)}%` }, label(r))); }),
+      ...(ghosts ? ghosts().map(([s, r]) => el('span', { cls: 'note ghost', style: place(s, per, r) })) : []));
   };
-  const inCol = col => { for (let k = 0; k < per; k++) { const [bar, i] = at(col + k), c = read(bar)[i]; if (c !== '.') return [col + k, parseInt(c, 36)]; } return null; };
-  const put = (step, r) => {
-    const [bar, i] = at(step), p = read(bar); let q = p; for (let k = 0; k < per; k++) q = setAt(q, i + k, '.'); q = setAt(q, i, r.toString(36));
-    if (q === p) return; write(bar, q); if (!engine.playing) engine.tapNote(blockOf(view.block), midi(r), 0.3); draw();
+  const put = q => { if (q !== read()) { write(q); draw(); } }, sound = r => { if (!engine.playing) engine.tapNote(blockOf(view.block), midi(r), 0.3); };
+  // Which note is this finger on? end = by the end of it, past = just off the end.
+  const under = s => {
+    const p = read(), o = top(), seen = n => { const at = n < 0 || n >= total ? -1 : noteAt(p, o + n) - o; return at < 0 || at > n ? null : { n: at, r: parseInt(p[o + at], 36), len: lasts(p, o + at) }; };
+    const wide = s.wide / total, near = k => { const d = Math.min(total, k.n + k.len) * wide - s.px[0]; return { ...k, end: d < Math.max(14, Math.min(28, per * wide * 0.4)), past: d < 0 }; };
+    for (const n of [s.exact, ...Array(per).fill(s.step).map((v, k) => v + k)]) { const k = seen(n); if (k && (k.r === s.r || (k.n >= s.step && Math.abs((rows - 0.5 - k.r) * s.high - s.px[1]) < 22))) return near(k); } // rows can be thinner than a finger
+    const k = s.px[0] - s.step * wide < 9 ? seen(s.step - 1) : null; return k && k.r === s.r ? near(k) : null;
   };
-  // The picked-up note goes here (or nowhere), and whatever it was covering comes back.
-  const place = (step, r) => {
-    const was = [grab.now, grab.r]; grab.now = step; grab.r = r; if (was[0] === step && was[1] === r) return;
-    grab.rest.forEach((q, k) => {
-      if (step !== null && k === Math.floor(step / 16)) { const i = step % 16, c = i - i % per; for (let j = 0; j < per; j++) q = setAt(q, c + j, '.'); q = setAt(q, i, r.toString(36)); }
-      if (q !== read(first() + k)) write(first() + k, q);
-    });
-    if (step !== null && !engine.playing && was[1] !== r) engine.tapNote(blockOf(view.block), midi(r), 0.3); draw();
+  // Drawing: remember which row the finger crossed each column on. Side by side on one row is one long note.
+  const sweep = s => {
+    const { trace, last } = hand; let r = s.r;
+    if (last && r !== last.r && Math.abs((rows - 0.5 - last.r) * s.high - s.px[1]) < s.high * 0.85) r = last.r; // a wobble isn't a new note
+    if (last && last.step === s.step && last.r === r) return;
+    const n = last ? Math.abs(s.step - last.step) / per : 0, d = last ? Math.sign(s.step - last.step) * per : 0; let c = s.step, q = last ? last.r : r;
+    if (!n) trace.set(c, r);
+    for (let k = 1; k <= n; k++) { // fill in anything a fast finger skipped over
+      const from = last.step + d * (k - 1), row = Math.round(last.r + (r - last.r) * k / n); c = from + d;
+      if (row === q && trace.get(c) === row) trace.delete(from); else trace.set(c, row); q = row; // going back along a note shortens it again
+    }
+    if (!last || last.r !== r) sound(r); hand.last = { step: s.step, r };
+    const runs = []; for (const [step, row] of [...trace].sort((a, b) => a[0] - b[0])) { const x = runs[runs.length - 1]; if (x && x.r === row && x.n + x.len === step) x.len += per; else runs.push({ n: step, r: row, len: per }); }
+    put(runs.reduce((p, x) => lay(p, top() + x.n, x.r, x.len), hand.was));
   };
-  const drop = () => { grab.gone = true; buzz(); place(null, null); };
+  const carry = (n, r, len) => { if (r !== hand.r0) sound(r); hand.r0 = r; hand.now = n; put(lay(hand.rest, top() + n, r, len)); };
+  const drop = () => { hand.doing = 'gone'; hand.now = -1; buzz(); put(hand.rest); };
   if (open) field.addEventListener('click', e => { const r = field.getBoundingClientRect(); open(Math.min(bars - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * bars)))); });
   else paintable(field, (x, y, box) => {
-    x = Math.min(0.9999, Math.max(0, x)); y = Math.min(0.9999, Math.max(0, y)); const px = [x * box.width, y * box.height], step = Math.floor(x * cols * bars) * per, r = rows - 1 - Math.floor(y * rows);
-    return { step, r, px, high: box.height / rows, key: grab ? px.join() : `${step}:${r}` };
+    x = Math.min(0.9999, Math.max(0, x)); y = Math.min(0.9999, Math.max(0, y)); const px = [x * box.width, y * box.height];
+    return { step: Math.floor(x * cols * bars) * per, exact: Math.floor(x * total), line: Math.round(x * cols * bars) * per, r: rows - 1 - Math.floor(y * rows), px, high: box.height / rows, wide: box.width, key: px.join() };
   }, s => {
-    stroke = JSON.stringify(song); engine.wake(); const n = inCol(s.step);
-    if (!n || Math.abs((rows - 0.5 - n[1]) * s.high - s.px[1]) > Math.max(s.high / 2, 22)) return 'draw'; // rows can be thinner than a finger
-    const rest = [...Array(bars).keys()].map(k => { const q = read(first() + k); return k === Math.floor(n[0] / 16) ? setAt(q, n[0] % 16, '.') : q; });
-    grab = { from: n, col: s.step, now: n[0], r: n[1], px: s.px, tapped: s.r, moved: false, gone: false, rest }; grab.timer = setTimeout(drop, HOLD);
-    if (!engine.playing) engine.tapNote(blockOf(view.block), midi(n[1]), 0.3); draw(); return 'grab';
-  }, (s, mode, from) => {
-    if (mode === 'grab') {
-      if (!from || grab.gone || (!grab.moved && Math.hypot(s.px[0] - grab.px[0], s.px[1] - grab.px[1]) < 10)) return;
-      if (!grab.moved) { clearTimeout(grab.timer); grab.moved = true; draw(); }
-      return place(s.step === grab.col ? grab.from[0] : s.step, s.r);
+    engine.wake(); hand = { song: JSON.stringify(song), was: read(), start: s, trace: new Map(), last: null, doing: 'draw', now: -1 };
+    const k = ghosts && ghosts().some(([g, r]) => r === s.r && g - g % per === s.step) ? null : under(s); if (!k) return 'on';
+    Object.assign(hand, k, { doing: 'wait', now: k.past ? -1 : k.n, r0: k.r, rest: rub(hand.was, top() + k.n) }); if (k.past) return 'on';
+    hand.timer = setTimeout(drop, HOLD); sound(k.r); draw(); return 'on';
+  }, s => {
+    if (hand.doing === 'wait') {
+      const [dx, dy] = [0, 1].map(i => Math.abs(s.px[i] - hand.start.px[i])); if (Math.hypot(dx, dy) < 10) return;
+      clearTimeout(hand.timer); hand.doing = hand.end && dx >= dy ? 'stretch' : hand.past ? 'draw' : 'move'; if (hand.doing === 'draw') sweep(hand.start); else hand.now = hand.n; draw();
     }
-    // fill in anything a fast finger skipped over
-    if (from && Math.abs(s.step - from.step) > per) { const d = Math.sign(s.step - from.step) * per, n = Math.abs(s.step - from.step) / per; for (let k = 1; k < n; k++) put(from.step + d * k, Math.round(from.r + (s.r - from.r) * k / n)); }
-    put(s.step, s.r);
-  }, (mode, lost) => {
-    let heard = mode === 'draw';
-    if (mode === 'grab') {
-      clearTimeout(grab.timer); heard = grab.moved;
-      if (lost && !grab.gone) place(...grab.from); else if (!grab.moved && !grab.gone) { if (grab.tapped === grab.from[1]) place(null, null); else place(grab.from[0], grab.tapped); }
-      grab = null; draw();
-    }
-    const b4 = stroke; stroke = null; if (b4 !== JSON.stringify(song)) { touch({ remember: b4 }); if (heard) startIfQuiet(); }
+    if (hand.doing === 'draw') return sweep(s);
+    const { n, r, len, start } = hand, on = n + len > total; // on = it's held into the next bar
+    if (hand.doing === 'stretch') { const end = Math.max(n - n % per + per, s.line); carry(n, r, on && end >= total ? len : end - n); }
+    if (hand.doing === 'move') { const by = s.step - start.step, fit = Math.min(len, total - n); if (by) carry(Math.max(0, Math.min(total - fit, n + by)), s.r, fit); else carry(n, s.r, len); }
+  }, (_, lost) => {
+    const { doing, start, was, song: b4 } = hand; clearTimeout(hand.timer);
+    if (lost && doing !== 'gone' && doing !== 'draw') put(was);
+    else if (doing === 'wait') { if (hand.past) sweep(start); else if (start.r === hand.r) put(hand.rest); else carry(hand.n, start.r, hand.len); }
+    const heard = doing === 'wait' ? hand.past : doing !== 'gone'; hand = null; draw(); if (b4 !== JSON.stringify(song)) { touch({ remember: b4 }); if (heard) startIfQuiet(); }
   });
   const frame = (step, on) => { head.style.opacity = on ? 1 : 0; if (on) head.style.transform = `translateX(${Math.floor(step / per) * 100}%)`; };
-  const lit = step => { const n = notes.querySelector(`[data-step="${step}"]`); if (n) pop(n, 1.18, 200); };
+  const lit = step => { const n = notes.querySelector(`[data-step="${step}"]`); if (n) pop(n, n.dataset.len > per ? 1.05 : 1.18, 200); };
   return { field, draw, frame, lit };
 }
-const HOW = 'Drag a note to move it. Hold it to delete it.';
+const HOW = 'Drag a note to move it, or its end to stretch it. Hold it to delete it.';
 
 function bassEditor(stage, tools, nudge) {
   let ghost = [];
   const g = noteGrid({
-    rows: BASS_ROWS, bars: 1, first: () => 0, read: () => pat(blockOf(view.block), part),
-    write: (_, v) => { const b = blockOf(view.block); if (part === 'b') b.b = v; else b.a = v; },
+    rows: BASS_ROWS, bars: 1, read: () => pat(blockOf(view.block), part), write: v => { blockOf(view.block)[part] = v; },
     midi: r => bassNote(song.mood, song.key, 0, r), label: r => BASS_NAMES[r], tint: r => r === 0 || r === 2 || r === 4, homeRow: r => r === 0 || r === 4, ghosts: () => ghost,
   });
   // The kick drum, shown underneath, so bass can line up with it.
@@ -597,28 +604,36 @@ function bassEditor(stage, tools, nudge) {
 }
 
 // ---------------------------------------------------------------- tune: draw it, or play it, one bar at a time
-const ALL = 4; let tuneBar = null, hands = 'draw'; // the bar you're making, which goes round by itself, or ALL to hear them together
+const ALL = 4; let lift = null, tuneBar = null, hands = 'draw'; // the bar you're making, which goes round by itself, or ALL to hear them together
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if (lift) lift(e.pointerId); });
 function tuneEditor(stage, tools, nudge, switches, turn) {
   const me = () => blockOf(view.block), chords = () => chordsOf(song, part); turn.placed = true; recording = false;
   if (tuneBar === null) tuneBar = pat(me(), part).reduce((n, s, i) => (hits(s).length ? i + 1 : n), 0); // carry on after the last bar with anything in it
   const same = {
-    rows: TUNE_ROWS, read: bar => pat(me(), part)[bar], write: (bar, v) => { editable(me(), part)[bar] = v; },
+    rows: TUNE_ROWS, read: () => whole(pat(me(), part)), write: v => { me()[part] = inBars(v); },
     midi: r => tuneNote(song.mood, song.key, me().scale, r), label: r => tuneName(song.mood, song.key, me().scale, r),
     tint: (r, bar) => rowFitsChord(song.mood, song.key, me().scale, r, chords()[bar]), homeRow: r => isHomeRow(song.mood, me().scale, r),
   };
-  const one = noteGrid({ ...same, bars: 1, first: () => tuneBar % ALL }), four = noteGrid({ ...same, bars: 4, first: () => 0, open: i => pick(i) }), grid = () => (tuneBar === ALL ? four : one), from = () => tuneBar % ALL * 16;
+  const one = noteGrid({ ...same, bars: 1, first: () => tuneBar % ALL }), four = noteGrid({ ...same, bars: 4, open: i => pick(i) }), grid = () => (tuneBar === ALL ? four : one), from = () => tuneBar % ALL * 16;
   const pick = i => { tuneBar = i; layout(); if (i === ALL) engine.hop(0); live.refresh(); };
   const tabs = el('div', { cls: 'bartabs' }), bell = el('div', { cls: 'keys' }), holder = el('div', { cls: 'gridwrap' }), how = el('p', { cls: 'fine how' });
   const recBtn = el('button', { cls: 'pill quiet rec', 'aria-label': 'Record', 'aria-pressed': 'false', onclick: () => { recording = !recording; recBtn.setAttribute('aria-pressed', String(recording)); if (recording) startIfQuiet(); } }, icon('rec'), el('span', {}, 'Record'));
   const mode = choice([['draw', 'Draw', icon('draw')], ['play', 'Play', icon('keys')]], hands, v => { hands = v; recording = false; recBtn.setAttribute('aria-pressed', 'false'); layout(); live.refresh(); }, 'Draw or play');
   const voices = me().role === 'voice' ? singerTools() : null; stage.append(tabs, holder); switches.append(mode); tools.append(how, ...(voices ? [voices.box] : []), recBtn);
   const layout = () => { engine.only = tuneBar === ALL ? null : [tuneBar, tuneBar]; holder.replaceChildren(hands === 'draw' ? grid().field : bell); recBtn.hidden = hands === 'draw'; };
-  const strike = (r, node) => {
-    const b = me(); engine.tapNote(b, tuneNote(song.mood, song.key, b.scale, r), 0.45); pop(node, 0.94, 180);
-    const q = recording && engine.nearest(); if (!q) return;
-    engine.hush(b.id, null, q.tick); change(() => { const p = editable(b, part), bar = Math.floor(q.n / 16); p[bar] = setAt(p[bar], q.n % 16, r.toString(36)); });
+  // Each finger holds one key, and the note lasts as long as it does. Recording writes that length down too.
+  const down = new Map(), letGo = (id, keep) => {
+    const k = down.get(id); if (!k) return; down.delete(id); k.off(); k.node.classList.remove('down'); if (!keep || !k.q) return;
+    const b = me(), { n } = k.q, room = tuneBar === ALL ? Math.min(16, 64 - n) : 16 - n % 16, len = Math.round((engine.ctx.currentTime - k.at) * song.bpm / 15);
+    change(() => { b[part] = inBars(lay(whole(pat(b, part)), n, k.r, Math.max(1, Math.min(room, len)))); });
   };
-  const drawKeys = () => { const n = innerWidth < 600 ? 8 : TUNE_ROWS, sig = [n, song.mood, song.key, me().scale].join(); if (bell.dataset.sig === sig) return; bell.dataset.sig = sig; bell.replaceChildren(...[...Array(n).keys()].map(r => el('button', { cls: `key ${isHomeRow(song.mood, me().scale, r) ? 'home' : ''}`, style: `--len:${100 - r * (n > 8 ? 4.2 : 5.5)}%`, data: { row: r }, onpointerdown: e => { e.preventDefault(); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); strike(r, e.currentTarget); }, onpointerenter: e => { if (e.buttons && e.pointerType !== 'mouse' || e.buttons === 1) strike(r, e.currentTarget); } }, el('span', {}, tuneName(song.mood, song.key, me().scale, r))))); };
+  const strike = (r, node, id) => {
+    if (down.has(id) && down.get(id).r === r) return; letGo(id, true);
+    const b = me(), q = recording && engine.nearest(); if (q) engine.hush(b.id, null, q.tick);
+    const off = engine.holdNote(b, tuneNote(song.mood, song.key, b.scale, r)); node.classList.add('down'); down.set(id, { r, node, q, off, at: engine.ctx.currentTime });
+  };
+  if (lift) lift(); lift = id => (id === undefined ? [...down.keys()].forEach(k => letGo(k)) : letGo(id, true));
+  const drawKeys = () => { const n = innerWidth < 600 ? 8 : TUNE_ROWS, sig = [n, song.mood, song.key, me().scale].join(); if (bell.dataset.sig === sig) return; bell.dataset.sig = sig; bell.replaceChildren(...[...Array(n).keys()].map(r => el('button', { cls: `key ${isHomeRow(song.mood, me().scale, r) ? 'home' : ''}`, style: `--len:${100 - r * (n > 8 ? 4.2 : 5.5)}%`, data: { row: r }, onpointerdown: e => { e.preventDefault(); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); strike(r, e.currentTarget, e.pointerId); }, onpointerenter: e => { if (e.buttons && e.pointerType !== 'mouse' || e.buttons === 1) strike(r, e.currentTarget, e.pointerId); } }, el('span', {}, tuneName(song.mood, song.key, me().scale, r))))); };
   let nowBar = -1;
   const cur = () => tabs.querySelectorAll('button').forEach((t, i) => t.classList.toggle('now', i === nowBar));
   live.frame = now => { grid().frame(now.bar * 16 + now.i - from(), tuneBar === ALL || now.bar === tuneBar); if (nowBar !== now.bar) { nowBar = now.bar; cur(); } };
@@ -628,11 +643,11 @@ function tuneEditor(stage, tools, nudge, switches, turn) {
   return b => {
     const p = pat(b, part), tip = hint(song, b, part, tuneNudge(song, b, part, tuneBar)), act = tip.act; grid().draw(); if (hands === 'play') drawKeys();
     tabs.replaceChildren(...[0, 1, 2, 3].map(i => el('button', { 'aria-pressed': String(i === tuneBar), 'aria-label': `Bar ${i + 1}`, onclick: () => pick(i) }, turn.discs[i],
-      el('span', { cls: 'mini' }, hits(p[i]).map(s => el('i', { style: `left:${s / 16 * 100}%;bottom:${parseInt(p[i][s], 36) / TUNE_ROWS * 100}%` }))), el('small', {}, el('b', {}, i + 1), ` ${chordName(song.mood, song.key, chords()[i])}`))),
+      el('span', { cls: 'mini' }, hits(p[i]).map(s => el('i', { style: `left:${s / 16 * 100}%;width:${Math.min(lasts(whole(p), i * 16 + s), 16 - s) / 16 * 100}%;bottom:${parseInt(p[i][s], 36) / TUNE_ROWS * 100}%` }))), el('small', {}, el('b', {}, i + 1), ` ${chordName(song.mood, song.key, chords()[i])}`))),
       el('button', { cls: 'whole', 'aria-pressed': String(tuneBar === ALL), 'aria-label': 'All four bars', onclick: () => pick(ALL) }, el('b', {}, 'All'), el('small', {}, '4'))); cur();
     how.textContent = hands === 'play' ? '' : tuneBar === ALL ? 'Tap a bar to change it.' : hits(p[tuneBar]).length ? HOW : '';
     if (voices) voices.draw(b, tip);
-    setNudge(nudge, tip, act ? el('button', { cls: 'pill strong', onclick: () => { if ('go' in act) { pick(act.go); if (act.go === ALL) startIfQuiet(); } else { change(() => { const q = editable(b, part); q[act.to] = q[act.from]; }); startIfQuiet(); } } }, act.label) : null);
+    setNudge(nudge, tip, act ? el('button', { cls: 'pill strong', onclick: () => { if ('go' in act) { pick(act.go); if (act.go === ALL) startIfQuiet(); } else { change(() => { const q = pat(b, part); b[part] = setBar(q, act.to, q[act.from]); }); startIfQuiet(); } } }, act.label) : null);
   };
 }
 

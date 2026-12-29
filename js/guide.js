@@ -1,10 +1,10 @@
 // The quiet teacher. It never blocks anything: it notices what you've made,
 // suggests the next small thing, and gives a name to what you just did.
 import { INST, LANES, MOODS, ORDER, isHomeRow } from './theory.js';
-import { hits, pat, chordsOf, chordIn, progOf, EMPTY, hasChorus, blockEmpty, isTake, isTune, wordsIn } from './song.js';
+import { hits, isNote, lasts, whole, pat, chordsOf, chordIn, progOf, EMPTY, hasChorus, blockEmpty, isTake, isTune, wordsIn } from './song.js';
 
 const n = (p, l) => hits(p[l]).length;
-const has = (s, ...i) => i.every(k => s[k] !== '.');
+const has = (s, ...i) => i.every(k => isNote(s[k]));
 
 /*
   Each nudge: { say, lane?, ghost?, act?, done? }
@@ -45,9 +45,9 @@ export function bassNudge(song, block, part) {
   const kick = beat ? [...new Set(hits(pat(beat, part).boom).map(i => i - (i % 2)))] : [];
   if (!h.length) return { say: 'Bass joins the beat to the chords. Start low, at the very beginning.', ghost: [[0, 0]] };
   if (!has(p, 0)) return { say: 'Give the first beat some weight. Low and left.', ghost: [[0, 0]] };
-  const miss = kick.filter(i => p[i] === '.');
+  const miss = kick.filter(i => !isNote(p[i]));
   if (h.length < 3 && miss.length) return { say: 'Bass and Boom are best friends. Put them together.', ghost: miss.map(i => [i, 0]) };
-  if (h.length < 3) return { say: 'Add one or two more, and leave room between them.', ghost: [[6, 0], [10, 2]] };
+  if (h.length < 3) return { say: 'Add one or two more. Tap for short, slide along for long.', ghost: [[6, 0], [10, 2]] };
   if (h.every(i => p[i] === '0')) return { say: 'Make one of them jump to the top row.', ghost: h.slice(-1).map(i => [i, 4]), done: true };
   if (h.length > 7) return { say: 'Bass is strongest when it takes a breath. Try rubbing one out.', done: true };
   return { say: 'Feel how it holds everything up? You can’t un-hear it now.', done: true };
@@ -61,8 +61,8 @@ export function tuneNudge(song, block, part, at) {
   if (at < 4) {
     const other = at === 3 && c[1] ? 1 : c.findIndex((x, i) => x && i !== at), next = at < 3 && !c[at + 1] ? at + 1 : gap >= 0 && gap !== at ? gap : 4;
     if (!c[at] && other >= 0) return { say: at === 3 ? 'Bar 4. Copy one and change the ending?' : `Bar ${at + 1}. Carry on, or start from a copy.`, act: { label: `Copy bar ${other + 1}`, from: other, to: at } };
-    if (!c[at]) return { say: block.role === 'voice' ? 'Draw a few notes and hear them sung. Bright rows fit best.' : 'Just one bar to start. Draw a few notes. Bright rows fit best.' };
-    if (c[at] < 3 && next < 4) return { say: 'Nice. Drag a note to move it. Hold it to delete it.', act: go(next) };
+    if (!c[at]) return { say: block.role === 'voice' ? 'Tap for a short note, slide along for a long one, and hear them sung.' : 'Just one bar to start. Tap for a short note, slide along for a long one.' };
+    if (c[at] < 3 && next < 4) return { say: 'Nice. Tap for a short note, slide along for a long one.', act: go(next) };
     if (other >= 0 && p[other] === p[at]) return { say: `The same as bar ${other + 1}. Change a note or two, or keep it.`, act: go(next) };
     return { say: next < 4 ? 'Change it until you like it. Then on to the next bar.' : 'Four bars! Now hear them one after another.', act: go(next) };
   }
@@ -118,6 +118,7 @@ export const DISCOVERIES = [
   ['octave',    'Octave',     'The same note, higher up. Sing “Some-where” over the rainbow: that’s one.'],
   ['motif',     'Motif',      'A little idea that comes back. It’s how a tune gets stuck in your head.'],
   ['leap',      'Step and leap', 'Small moves, then one big jump. Great tunes use both.'],
+  ['sustain',   'Sustain',    'Holding a note on. Long notes give a tune room to breathe.'],
   ['staccato',  'Staccato',   'Short, bouncy notes with air between them.'],
   ['timbre',    'Timbre',     'Same notes, different voice. You say it “tam-ber”.'],
   ['harmony',   'Harmony',    'Two tunes at the same time, getting along.'],
@@ -140,10 +141,11 @@ const TESTS = {
   major: s => !!s.mood && !MOODS[s.mood].minor,
   minor: s => !!s.mood && MOODS[s.mood].minor,
   arp: s => s.blocks.some(b => b.role === 'chords' && [b.a, b.b].some(p => p && p.includes('r'))),
-  pocket: s => s.blocks.some(b => b.role === 'bass' && beats(s, 'a').some(p => { const k = hits(p.boom); return k.length > 1 && k.every(i => b.a[i - (i % 2)] !== '.'); })),
+  pocket: s => s.blocks.some(b => b.role === 'bass' && beats(s, 'a').some(p => { const k = hits(p.boom); return k.length > 1 && k.every(i => isNote(b.a[i - (i % 2)])); })),
   octave: s => s.blocks.some(b => b.role === 'bass' && [b.a, b.b].some(p => p && p.includes('0') && p.includes('4'))),
   motif: s => tunes(s).some(p => p.some((x, i) => hits(x).length > 2 && p.indexOf(x) !== i)),
   leap: s => tunes(s).some(p => { const r = p.flatMap(x => hits(x).map(i => parseInt(x[i], 36))), d = r.slice(1).map((v, i) => Math.abs(v - r[i])); return r.length > 5 && d.filter(x => x === 1).length > 1 && d.some(x => x > 3); }),
+  sustain: s => [...tunes(s), ...both(s, 'bass')].map(whole).some(p => hits(p).some(i => lasts(p, i) >= 8)),
   staccato: s => s.blocks.some(b => b.touch === 'bouncy' && !blockEmpty(b)),
   harmony: s => s.blocks.filter(b => isTune(b) && !blockEmpty(b)).length > 1 || s.blocks.some(b => isTake(b) && b.fx === 'trio' && !blockEmpty(b)),
   lyrics: s => lyrics(s).some(w => w.filter(Boolean).length > 1),

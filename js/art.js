@@ -1,6 +1,6 @@
 // All the pictures. Every tile is drawn from the music inside it, so no two songs look the same.
 import { LANES } from './theory.js';
-import { pat, chordIn, hits, isTake } from './song.js';
+import { pat, chordIn, hits, isTake, lasts, whole } from './song.js';
 
 const TAU = Math.PI * 2;
 const at = (step, r, c = 50) => [c + r * Math.sin(step / 16 * TAU), c - r * Math.cos(step / 16 * TAU)];
@@ -37,23 +37,23 @@ const TILE = {
   },
   bass(song, b, part) {
     const p = pat(b, part), h = hits(p);
-    return `<line x1="0" x2="100" y1="88" y2="88" stroke="var(--paper)" stroke-width="1.2" opacity=".5"/>` + h.map((s, k) => {
-      const len = ((h[(k + 1) % h.length] - s + 16) % 16) || 16, r = Math.min(17, 7 + len * 1.7), row = +p[s], x = 7 + s * 5.9 + 4, y = 88 - row * 15;
+    return `<line x1="0" x2="100" y1="88" y2="88" stroke="var(--paper)" stroke-width="1.2" opacity=".5"/>` + h.map(s => {
+      const len = lasts(p, s), r = Math.min(17, 7 + len * 1.7), row = +p[s], x = 7 + s * 5.9 + 4, y = 88 - row * 15;
       return `<path data-h="${s}" d="M${f(x - r)} ${y}a${f(r)} ${f(r)} 0 0 1 ${f(2 * r)} 0Z" fill="var(--${row ? 'chords' : 'paper'})" opacity="${row ? 1 : .94}"/>`;
     }).join('');
   },
   tune(song, b, part) {
-    const p = pat(b, part), pts = p.flatMap((s, bar) => hits(s).map(i => [bar * 16 + i, parseInt(s[i], 36)])).map(([s, r]) => [s, 7 + s * 1.36, 86 - r * 7.2]);
-    const line = pts.length > 1 ? `<path d="M${pts.map(q => f(q[1]) + ' ' + f(q[2])).join('L')}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>` : '';
-    return line + pts.map(([s, x, y]) => `<circle data-h="${s}" cx="${f(x)}" cy="${f(y)}" r="4.2" fill="var(--paper)"/>`).join('');
+    const p = pat(b, part), all = whole(p), pts = hits(all).map(s => [s, 7 + s * 1.36, 86 - parseInt(all[s], 36) * 7.2, Math.min(lasts(all, s), 64 - s) * 1.36 - 2]); // long notes are long
+    const line = pts.length > 1 ? `<path d="M${pts.map(q => `${f(q[1])} ${f(q[2])}H${f(q[1] + Math.max(0, q[3]))}`).join('L')}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+    return line + pts.map(([s, x, y, w]) => `<path data-h="${s}" d="M${f(x)} ${f(y)}h${f(Math.max(0.1, w))}" fill="none" stroke="var(--paper)" stroke-width="8.4" stroke-linecap="round"/>`).join('');
   },
   voice(song, b, part) {
     if (isTake(b)) { // the shape of what you sang
       const p = pat(b, part), v = [...Array(32).keys()].map(k => Math.max(...[0, 1, 2, 3].map(j => parseInt(p.peaks[k * 4 + j], 36) || 0)) / 35);
       return `<circle cx="50" cy="50" r="44" fill="var(--ink)" opacity=".12"/>` + v.map((q, k) => { const h = p.clip ? 3 + q * 66 : 3; return `<g data-h="${k}"><rect x="${f(4 + k * 2.92)}" y="${f(50 - h / 2)}" width="1.9" height="${f(h)}" rx=".95" fill="var(--${k % 8 ? 'paper' : 'ink'})"/></g>`; }).join('');
     }
-    const p = pat(b, part);
-    return p.flatMap((s, bar) => hits(s).map(i => { const n = bar * 16 + i, x = 8 + n * 1.3, y = 84 - parseInt(s[i], 36) * 6.8; return `<path data-h="${n}" d="${mouth(x, y, 5.2)}" fill="var(--${i % 8 ? 'paper' : 'ink'})"/>`; })).join('');
+    const p = whole(pat(b, part));
+    return hits(p).map(n => { const x = 8 + n * 1.3, y = 84 - parseInt(p[n], 36) * 6.8, c = `var(--${n % 8 ? 'paper' : 'ink'})`, w = Math.min(lasts(p, n), 64 - n) * 1.3; return (w > 4 ? `<path d="M${f(x + 4)} ${f(y)}h${f(w - 4)}" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>` : '') + `<path data-h="${n}" d="${mouth(x, y, 5.2)}" fill="${c}"/>`; }).join('');
   },
   air(song, b) { return AIR[b.inst](); },
 };

@@ -8,6 +8,7 @@ import { HEAD, TAIL, VOICE_RATE, resample, hearClicks, trim, outline } from './v
 import { clips } from './clips.js';
 import { listen } from './mic.js';
 import { SHAPE, LANE_ICON, ICON, ringShape, tileArt, miniWheel, cover, picture, styleIcon, voiceIcon } from './art.js';
+import { TOPICS, BOOK, learnShelf, learnTopic } from './learn.js';
 import { el, icon, pop, calm, sheet, closeSheet, sheetOpen, confirmSheet, toast, slider, choice, paintable, hold, buzz, HOLD, menu, menuOpen, closeMenu } from './ui.js';
 
 const root = document.getElementById('app');
@@ -56,13 +57,14 @@ function arm() { if (armed) return; try { history.pushState({ mm: 1 }, ''); arme
 window.addEventListener('popstate', () => { armed = false; if (view.name === 'home' && !sheetOpen()) return; if (menuOpen()) closeMenu(); else if (sheetOpen()) closeSheet(); else up(); if (view.name !== 'home') arm(); });
 function up() {
   if (view.name === 'editor' || view.name === 'feel') return go('studio');
+  if (view.name === 'learn' && view.topic) return desk.open(null);
   if (view.name === 'listen' && view.from === 'studio') { engine.stop(); return go('studio'); }
   engine.stop(); save(); song = null; guest = false; undo = []; go('home');
 }
 function render() {
   live = {};
   const s = SCREENS[view.name](); const mood = (preview || song || {}).mood;
-  document.documentElement.dataset.mood = view.name === 'home' || view.name === 'found' ? 'blank' : mood || 'blank';
+  document.documentElement.dataset.mood = ['home', 'found', 'learn'].includes(view.name) ? 'blank' : mood || 'blank';
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--ground').trim();
   root.replaceChildren(s); if (live.refresh) live.refresh(); playLooks(); undoLooks();
 }
@@ -160,7 +162,7 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 SCREENS.home = () => {
-  const songs = shelf.all(), n = found.all().filter(id => DISCOVERIES.some(d => d.id === id)).length;
+  const songs = shelf.all();
   const start = () => { engine.wake(); song = newSong(); aimAt('a'); undo = []; guest = false; go('studio'); };
   const mark = el('button', { cls: 'newsong', onclick: start },
     el('span', { cls: 'newart', html: `<svg viewBox="0 0 400 400" aria-hidden="true"><rect width="400" height="400" fill="var(--beat)"/><g class="hero-spin">${ringShape([0, 3, 6, 10, 12], 142, 200, 'fill="var(--paper)" stroke="var(--paper)" stroke-width="24"')}${ringShape([4, 12, 15], 96, 200, 'fill="var(--ink)" stroke="var(--ink)" stroke-width="20"')}</g><g fill="var(--ink)">${[...Array(16).keys()].map(i => `<circle cx="${(200 + 178 * Math.sin(i / 8 * Math.PI)).toFixed(1)}" cy="${(200 - 178 * Math.cos(i / 8 * Math.PI)).toFixed(1)}" r="${i % 4 ? 4 : 8}"/>`).join('')}</g></svg>` }),
@@ -168,12 +170,29 @@ SCREENS.home = () => {
   const cards = songs.map(s => el('div', { cls: 'card', data: { mood: s.mood || 'blank' } },
     el('button', { cls: 'card-open', 'aria-label': `Open ${s.name || 'untitled song'}`, onclick: () => { engine.wake(); song = s; aimAt('a'); undo = []; guest = false; engine.prepare(); go('listen', { from: 'home' }); } }, el('span', { html: cover(s) })),
     el('div', { cls: 'card-foot' }, el('span', { cls: 'card-name' }, s.name || 'Untitled'), roundBtn('more', `More about ${s.name || 'this song'}`, () => songMenu(s), 'small'))));
-  return el('main', { cls: 'screen home' },
-    el('header', { cls: 'home-top' }, el('h1', {}, 'Music', el('br'), 'Maker'), el('div', { cls: 'row' },
-      n > 0 && el('button', { cls: 'pill quiet', onclick: () => go('found') }, icon('star'), `${n} of ${DISCOVERIES.length} discovered`),
-      !installed() && el('button', { cls: 'pill quiet', onclick: installHelp }, icon('phone'), 'Put on home screen'))),
-    el('div', { cls: 'shelf' }, mark, cards));
+  return el('main', { cls: 'screen home' }, homeTop('home'), el('div', { cls: 'shelf' }, mark, cards));
 };
+// The top of the first page, which has two sides: your songs, and the music guide.
+function homeTop(side) {
+  const n = found.all().filter(id => DISCOVERIES.some(d => d.id === id)).length;
+  return [el('header', { cls: 'home-top' }, el('h1', {}, 'Music', el('br'), 'Maker'), el('div', { cls: 'row' },
+    n > 0 && el('button', { cls: 'pill quiet', onclick: () => go('found') }, icon('star'), `${n} of ${DISCOVERIES.length} discovered`),
+    !installed() && el('button', { cls: 'pill quiet', onclick: installHelp }, icon('phone'), 'Put on home screen'))),
+    el('div', { cls: 'sides' }, choice([['home', 'My songs', icon('blocks')], ['learn', 'Music guide', icon(BOOK)]], side, id => go(id), 'What to look at'))];
+}
+// The guide's examples are little songs of their own, played in the space previews use. Nothing here touches a saved song.
+const desk = {
+  moodArt: id => moodArt(id), hush: () => halt(),
+  hear(example, looks, tint) {
+    halt(); preview = example; live = { ...looks, still() { looks.still(); if (tint) paint('blank'); } }; play('song'); if (tint) paint(example.mood);
+  },
+  // Coming back out of a chapter leaves you looking at it on the shelf.
+  open(topic) { const was = view.topic; halt(); go('learn', { topic }); const t = !topic && was && root.querySelector(`[data-topic="${was}"]`); if (t) { t.scrollIntoView({ block: 'center' }); t.focus({ preventScroll: true }); } },
+};
+const paint = mood => { document.documentElement.dataset.mood = mood; document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(); };
+SCREENS.learn = () => (TOPICS.some(t => t.id === view.topic)
+  ? el('main', { cls: 'screen learn topic' }, el('header', { cls: 'top' }, roundBtn('back', 'Back to the guide', up), el('span', { cls: 'title' }, 'Music guide')), learnTopic(view.topic, desk))
+  : el('main', { cls: 'screen home' }, homeTop('learn'), learnShelf(desk)));
 function songMenu(s) {
   const item = (i, label, go, cls = '') => el('button', { cls: `item ${cls}`, onclick: go }, icon(i), label);
   sheet(s.name || 'Untitled', el('div', { cls: 'items' },

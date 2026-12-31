@@ -11,9 +11,10 @@ export const BOOK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 
 // ================================================================ the examples
 // Written the way saved songs are, so they go through the same door. players = [role, sound, notes, anything else].
+// shape: 'wide' asks for chords laid out as a new song has them. Without it they'd be taken for an old song's.
 const show = (players, { mood = 'sunny', key = 0, bpm = 104, swing = 0, prog = '....', loud = null, parts = ['verse'] } = {}) => tidy({
   v: 4, mood, key, bpm, swing, prog: { a: prog, b: loud },
-  blocks: players.map(([role, inst, a, more], i) => ({ id: `g${i}`, role, inst, a, ...more })),
+  blocks: players.map(([role, inst, a, more], i) => ({ id: `g${i}`, role, inst, a, shape: 'wide', ...more })),
   parts: parts.map(kind => ({ kind, set: {}, fill: kind === 'chorus' })),
 });
 const drums = (boom, crack, tick, tss) => ({ boom, crack, tick, tss });

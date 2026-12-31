@@ -1,4 +1,4 @@
-// Every sound in the app is made here from maths: no samples, nothing to download.
+// Every instrument in the app is made here from maths. (Singers are in voice.js, and extras are recordings.)
 // Notes are rendered once into plain arrays, then simply played back, which keeps
 // slower tablets happy.
 
@@ -118,6 +118,13 @@ const DRUMS = {
     tss(sr, r) { const o = buf(0.7, sr); metal(o, sr, 420, 1, 0.15, r, 6800); return finish(o, sr, 0.32); },
     pop(sr, r) { const o = buf(0.45, sr); thump(o, sr, 250, 148, 0.03, 1, 0.12, 1.2); burst(o, sr, r, 0.2, 0.008, 0, [filt('lp', 3000, 0.7, sr)]); return finish(o, sr, 0.62); },
   },
+  rock: { // a big kit in a big room
+    boom(sr, r) { const o = buf(0.6, sr); thump(o, sr, 210, 49, 0.02, 1, 0.15, 2.4); burst(o, sr, r, 0.6, 0.0045, 0, [filt('bp', 3300, 0.8, sr)]); ring(o, sr, 98, 0.22, 0.08); return finish(o, sr, 0.95); },
+    crack(sr, r) { const o = buf(0.7, sr); ring(o, sr, 196, 0.75, 0.075); ring(o, sr, 287, 0.35, 0.05); burst(o, sr, r, 1, 0.09, 0, [filt('hp', 900, 0.7, sr), filt('peak', 2300, 0.8, sr, 5)]); burst(o, sr, r, 0.34, 0.17, 0.012, [filt('bp', 1500, 0.5, sr)], 0.01); for (let i = 0; i < o.length; i++) o[i] = Math.tanh(o[i] * 1.3); return finish(o, sr, 0.62, 0.1); },
+    tick(sr, r) { const o = buf(0.2, sr); metal(o, sr, 330, 1, 0.034, r, 5200); return finish(o, sr, 0.32); },
+    tss(sr, r) { const o = buf(1.3, sr); metal(o, sr, 330, 1, 0.33, r, 4200); burst(o, sr, r, 0.5, 0.25, 0, [filt('hp', 5200, 0.7, sr)]); return finish(o, sr, 0.33, 0.1); },
+    pop(sr, r) { const o = buf(0.5, sr); [[562, 1, 0.09], [845, 0.75, 0.075], [1410, 0.25, 0.03], [2270, 0.18, 0.02]].forEach(([f, a, t]) => ring(o, sr, f, a, t)); burst(o, sr, r, 0.35, 0.003, 0, [filt('hp', 1200, 0.7, sr)]); for (let i = 0; i < o.length; i++) o[i] = Math.tanh(o[i] * 1.6); return finish(o, sr, 0.42); },
+  },
   boombox: {
     boom(sr, r) { const o = buf(1.0, sr); thump(o, sr, 190, 47, 0.03, 1, 0.3, 2.6); burst(o, sr, r, 0.25, 0.003); return finish(o, sr, 0.95); },
     crack(sr, r) { const o = buf(0.4, sr); for (const t of [0, 0.011, 0.022]) burst(o, sr, r, 0.8, 0.005, t, [filt('bp', 1300, 1.1, sr), filt('hp', 600, 0.7, sr)]); burst(o, sr, r, 1, 0.075, 0.032, [filt('bp', 1500, 0.8, sr), filt('hp', 700, 0.7, sr)]); return finish(o, sr, 0.75); },
@@ -154,6 +161,33 @@ function crash(sr, r) {
   return finish(o, sr, 0.36, 0.2);
 }
 
+// ---------------------------------------------------------------- electric guitars
+/* Strings, driven hard into a small amplifier. Worked out at double speed, because an amplifier this
+   loud makes overtones too high to keep, and they'd come back down as a nasty whistle. */
+const HALF = Float32Array.from({ length: 31 }, (_, i) => { const d = i - 15, z = Math.PI * d / 2.15; return (z ? Math.sin(z) / z : 1) / 2.15 * (0.5 + 0.5 * Math.cos(Math.PI * d / 16)); });
+function halve(x) { const o = new Float32Array(x.length >> 1); for (let i = 0; i < o.length; i++) { let v = 0; for (let k = 0; k < 31; k++) v += (x[2 * i + k - 15] || 0) * HALF[k]; o[i] = v; } return o; }
+function wah(x, sr, { gain, even = 0.16, bite = 2800, dark = 4600 }) { // the amplifier, then the wooden box with the loudspeaker in it
+  const into = [filt('hp', 95, 0.7, sr), filt('peak', 780, 0.7, sr, 5)], mid = filt('hp', 60, 0.7, sr), box = [filt('hp', 82, 0.8, sr), filt('peak', 130, 1.1, sr, 3), filt('peak', 420, 0.9, sr, -3), filt('peak', bite, 1.1, sr, 5), filt('lp', dark, 0.75, sr), filt('lp', dark * 1.15, 0.6, sr)];
+  let top = 0; for (const v of x) top = Math.max(top, Math.abs(v));
+  for (let i = 0; i < x.length; i++) {
+    let v = x[i] / top * gain; for (const b of into) v = b.run(v);
+    v = Math.tanh(v + even) - Math.tanh(even); v = Math.tanh(mid.run(v) * 2.2); for (const b of box) v = b.run(v); x[i] = v;
+  }
+  return x;
+}
+function strung(sec, sr, notes) { // [note in semitones, how loud, how late, how long it rings, vibrato]
+  const o = buf(sec, sr);
+  for (const [m, amp, at, tau, vib] of notes) {
+    const f = hz(m), saw = sawOsc(0.3), lp = filt('lp', Math.min(5200, 1100 + f * 4), 0.6, sr), notch = Math.round(sr / f * 0.21), s = Math.floor(at * sr), past = new Float32Array(notch);
+    for (let i = s, k = 0; i < o.length; i++, k++) {
+      const t = k / sr, v = saw(f * (1 + 0.004 * Math.exp(-t / 0.03) + vib * Math.min(1, Math.max(0, (t - 0.22) / 0.4)) * Math.sin(TAU * 5.6 * t)) / sr), w = v - 0.55 * past[k % notch]; past[k % notch] = v;
+      o[i] += lp.run(w) * amp * Math.min(1, t / 0.0015) * (0.3 * Math.exp(-t / 0.06) + 0.7 * Math.exp(-t / tau));
+    }
+  }
+  return o;
+}
+function palm(o, sr, r, amp = 0.5) { burst(o, sr, r, amp, 0.004, 0, [filt('bp', 2100, 0.9, sr)]); return o; } // the scrape of the pick
+
 // ---------------------------------------------------------------- pitched instruments
 const PITCHED = {
   piano(m, sr, r) {
@@ -186,6 +220,30 @@ const PITCHED = {
     const o = pluck(m, sr, r, { len: 2.8, bright: 0.52, pos: 0.18, t60: 2.6 });
     filter(o, filt('peak', 108, 1.6, sr, 4), filt('peak', 210, 1.8, sr, 3), filt('peak', 2600, 0.9, sr, 3), filt('hp', 80, 0.7, sr));
     return finish(o, sr, 0.8, 0.3);
+  },
+  crunch(m, sr, r) { // a power chord: root, fifth, and the root again higher up
+    const o = halve(wah(palm(strung(HELD, sr * 2, [[m, 1, 0, 3.2, 0], [m + 7.02, 0.85, 0.006, 2.9, 0], [m + 12.03, 0.6, 0.011, 2.4, 0]]), sr * 2, r), sr * 2, { gain: 5.5 }));
+    for (let i = 0; i < o.length; i++) o[i] *= 0.6 + 0.4 * Math.exp(-i / sr / 0.8); // it hits hard, then settles
+    return finish(o, sr, 0.7, 0.4);
+  },
+  chug(m, sr, r) { // the same, with the side of the hand resting on the strings
+    return finish(halve(wah(palm(strung(0.42, sr * 2, [[m, 1, 0, 0.055, 0], [m + 7.02, 0.7, 0.003, 0.045, 0]]), sr * 2, r, 0.8), sr * 2, { gain: 6, bite: 2100, dark: 3000 })), sr, 0.7, 0.1);
+  },
+  lead(m, sr, r) { return finish(halve(wah(palm(strung(HELD, sr * 2, [[m, 1, 0, 6, 0.0052], [m + 0.05, 0.3, 0, 6, 0.0052]]), sr * 2, r, 0.35), sr * 2, { gain: 9, even: 0.24, bite: 2300, dark: 4200 })), sr, 0.6, 0.4); },
+  growl(m, sr, r) { // a bass played with a pick, through an amplifier that's slightly too small
+    const o = pluck(m, sr, r, { len: HELD, bright: 0.7, pos: 0.13, t60: 4.2 }), f = hz(m); let top = 0; for (const v of o) top = Math.max(top, Math.abs(v));
+    const mid = filt('bp', 900, 0.5, sr), lp = filt('lp', 2900, 0.7, sr), low = filt('lp', 240, 0.7, sr), w = TAU * f / sr;
+    for (let i = 0; i < o.length; i++) { const t = i / sr, x = o[i] / top; o[i] = low.run(x) * 1.1 + 0.42 * Math.sin(w * i) * Math.exp(-t / 1.6) * Math.min(1, t / 0.005) + lp.run(Math.tanh(mid.run(x) * 9)) * 0.4 * Math.exp(-t / 1.8); }
+    return finish(o, sr, 0.85, 0.3);
+  },
+  organ(m, sr, r) { // nine pipes made of spinning wheels, and a loudspeaker going round
+    const f = hz(m), o = buf(HELD, sr), bars = [[0.5, 0.55], [1.5, 0.5], [1, 1], [2, 0.6], [3, 0.4], [4, 0.28], [6, 0.12], [8, 0.1]].filter(([k]) => f * k < 9000), ph = bars.map(() => r() * 6), lp = filt('lp', 4800, 0.7, sr), hp = filt('hp', 90, 0.7, sr);
+    for (let i = 0; i < o.length; i++) {
+      const t = i / sr, spin = Math.sin(TAU * 6.3 * t); let v = 0; for (let k = 0; k < bars.length; k++) v += bars[k][1] * Math.sin(TAU * f * bars[k][0] * t + ph[k] + 0.09 * bars[k][0] * spin);
+      v += 0.5 * Math.sin(TAU * f * 3 * t) * Math.exp(-t / 0.09); // the little tap at the start of every note
+      o[i] = hp.run(lp.run(Math.tanh(v * 0.62))) * (1 + 0.1 * spin) * Math.min(1, t / 0.004);
+    }
+    return finish(o, sr, 0.5, 0.3);
   },
   strings(m, sr, r) {
     const f = hz(m), o = buf(5.5, sr), V = 5;
@@ -377,7 +435,7 @@ function owl(o, sr, at, len, f) {
 
 // Even out how loud the pitched instruments feel next to each other: match their loudest
 // third of a second, not their peaks.
-const LOUD = { piano: 0.2, softkeys: 0.2, guitar: 0.17, strings: 0.155, choir: 0.165, deep: 0.3, upright: 0.27, rubber: 0.24, musicbox: 0.17, marimba: 0.21, flute: 0.155, synth: 0.165 };
+const LOUD = { piano: 0.2, softkeys: 0.2, guitar: 0.17, strings: 0.155, choir: 0.165, deep: 0.3, upright: 0.27, rubber: 0.24, musicbox: 0.17, marimba: 0.21, flute: 0.155, synth: 0.165, crunch: 0.2, chug: 0.24, lead: 0.15, growl: 0.26, organ: 0.15 };
 export function level(o, sr, target) {
   const w = Math.floor(sr * 0.3); let sum = 0, top = 0, peak = 0;
   for (let i = 0; i < o.length; i++) {

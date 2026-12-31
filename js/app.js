@@ -1,13 +1,14 @@
 import { LANES, ROLES, ORDER, INST, SAYS, VOICES, MOODS, MOOD_ORDER, STYLES, TUNE_ROWS, BASS_ROWS, BASS_NAMES, chordName, keyName, tuneNote, tuneName, bassNote, isHomeRow, rowFitsChord, convertRow, tempoWord } from './theory.js';
-import { EMPTY, PARTS, MAX_BLOCKS, planParts, usesOf, arrange, newSong, newBlock, blankPattern, pat, progOf, chordsOf, chordIn, putChord, setAt, hits, isNote, lasts, noteAt, lay, rub, whole, inBars, setBar, ringOn, blockEmpty, songEmpty, editable, clone, tidy, uid, isTake, isTune, wordsIn, cleanWords, SLICES, shelf, found, prefs, clipsIn, toLink, fromLink, inventName } from './song.js';
-import { beatIdea, chordIdea, rhythmIdea, bassIdea, tuneIdea, wordsIdea } from './ideas.js';
+import { EMPTY, PARTS, MAX_BLOCKS, usesOf, arrange, plays, putIn, letGo, chosen, remove, stretch, restsIn, isPlaced, extrasIn, newSong, newBlock, blankPattern, pat, progOf, chordsOf, chordIn, putChord, setAt, hits, isNote, lasts, noteAt, lay, rub, whole, inBars, setBar, ringOn, blockEmpty, songEmpty, editable, clone, tidy, uid, isTake, isTune, wordsIn, cleanWords, SLICES, shelf, found, prefs, clipsIn, toLink, fromLink, inventName } from './song.js';
+import { SETS, EXTRAS, beatsLong } from './extras.js';
+import { beatIdea, chordIdea, rhythmIdea, bassIdea, tuneIdea, wordsIdea, extraIdea } from './ideas.js';
 import { beatNudge, chordNudge, bassNudge, tuneNudge, takeNudge, mapNudge, hint, DISCOVERIES, newlyTrue } from './guide.js';
 import { Engine, LOOP, songSeconds } from './engine.js';
 import { HEAD, TAIL, VOICE_RATE, resample, hearClicks, trim, outline } from './voice.js';
 import { clips } from './clips.js';
 import { listen } from './mic.js';
 import { SHAPE, LANE_ICON, ICON, ringShape, tileArt, miniWheel, cover, picture, styleIcon, voiceIcon } from './art.js';
-import { el, icon, pop, calm, sheet, closeSheet, sheetOpen, confirmSheet, toast, slider, choice, paintable, hold, buzz, HOLD } from './ui.js';
+import { el, icon, pop, calm, sheet, closeSheet, sheetOpen, confirmSheet, toast, slider, choice, paintable, hold, buzz, HOLD, menu, menuOpen, closeMenu } from './ui.js';
 
 const root = document.getElementById('app');
 let song = null, preview = null, part = 'a', spot = 0, view = { name: 'home' }, undo = [], live = {}, fine = false, guest = false;
@@ -16,8 +17,8 @@ const engine = new Engine(() => preview || song);
 // ================================================================ keeping things in step
 const blockOf = id => song.blocks.find(b => b.id === id);
 // Which section are you making? spot = its place in the song, part = whether that's verse or chorus music.
-const aim = i => { spot = i; part = usesOf(song.parts[i]); };
-const aimAt = p => { part = p; const at = f => song.parts.findIndex(f); spot = at(x => x.kind === (p === 'b' ? 'chorus' : 'verse')); if (spot < 0) spot = at(x => usesOf(x) === p); };
+const aim = i => { spot = i; part = usesOf(song.parts[i]); engine.where = i; };
+const aimAt = p => { part = p; const at = f => song.parts.findIndex(f); spot = at(x => x.kind === (p === 'b' ? 'chorus' : 'verse')); if (spot < 0) spot = at(x => usesOf(x) === p); engine.where = spot; };
 function save() { if (!guest && song && !songEmpty(song)) { if (!shelf.put(song) && !save.told) { save.told = true; toast('This device won’t let songs be saved. They’ll last until you close the app.', 6000); } } }
 let saveSoon = 0;
 function touch({ redraw = true, remember } = {}) {
@@ -35,7 +36,7 @@ function goBack() {
 }
 // Discoveries borrow the nudge's space for a few seconds, one at a time, and only when
 // they're about what's on screen. They never cover a button, or an instruction someone still needs.
-const ABOUT = { beat: ['downbeat', 'backbeat', 'four', 'synco'], chords: ['major', 'minor', 'prog', 'cadence', 'arp'], bass: ['pocket', 'octave', 'staccato', 'sustain'], tune: ['motif', 'leap', 'staccato', 'sustain', 'harmony'], voice: ['lyrics', 'rhyme', 'scat', 'overdub', 'harmony', 'motif', 'leap', 'sustain'] };
+const ABOUT = { beat: ['downbeat', 'backbeat', 'four', 'synco'], chords: ['major', 'minor', 'prog', 'cadence', 'arp', 'power'], bass: ['pocket', 'octave', 'staccato', 'sustain'], tune: ['motif', 'leap', 'staccato', 'sustain', 'harmony'], voice: ['lyrics', 'rhyme', 'scat', 'overdub', 'harmony', 'motif', 'leap', 'sustain'] };
 let finding = null, looking = 0, settled = false; const deeds = new Set();
 function discover(...ids) { ids.forEach(i => deeds.add(i)); clearTimeout(looking); looking = setTimeout(lookForFinds, 1100); }
 function lookForFinds() {
@@ -49,10 +50,10 @@ function lookForFinds() {
 function endFind() { if (!finding) return; clearTimeout(finding.until); finding = null; if (live.refresh) live.refresh(); clearTimeout(looking); looking = setTimeout(lookForFinds, 4000); }
 
 // ================================================================ getting about
-function go(name, opts = {}) { if (taping) taping.cancel(); if (lift) lift(); lift = null; closeSheet(); if (finding) { clearTimeout(finding.until); finding = null; } settled = false; preview = null; view = { name, ...opts }; engine.ears = { on: name === 'editor' ? opts.block : null, off: new Set() }; engine.only = null; tuneBar = null; if (name === 'editor') engine.settle(part); if (name !== 'home') arm(); render(); window.scrollTo(0, 0); }
-let armed = false;
+function go(name, opts = {}) { if (taping) taping.cancel(); if (lift) lift(); lift = null; closeSheet(); closeMenu(); engine.hushExtra(); swapping = false; if (song && name !== 'editor') song.blocks = song.blocks.filter(b => b.role !== 'extra' || !blockEmpty(b)); if (finding) { clearTimeout(finding.until); finding = null; } settled = false; preview = null; view = { name, ...opts }; engine.ears = { on: name === 'editor' ? opts.block : null, off: new Set() }; engine.only = null; tuneBar = null; if (name === 'editor') engine.settle(part); if (name !== 'home') arm(); render(); window.scrollTo(0, 0); }
+let armed = false, swapping = false; // swapping = the song map is for putting in and taking out
 function arm() { if (armed) return; try { history.pushState({ mm: 1 }, ''); armed = true; } catch { /* not allowed in some embeds */ } }
-window.addEventListener('popstate', () => { armed = false; if (view.name === 'home' && !sheetOpen()) return; if (sheetOpen()) closeSheet(); else up(); if (view.name !== 'home') arm(); });
+window.addEventListener('popstate', () => { armed = false; if (view.name === 'home' && !sheetOpen()) return; if (menuOpen()) closeMenu(); else if (sheetOpen()) closeSheet(); else up(); if (view.name !== 'home') arm(); });
 function up() {
   if (view.name === 'editor' || view.name === 'feel') return go('studio');
   if (view.name === 'listen' && view.from === 'studio') { engine.stop(); return go('studio'); }
@@ -110,15 +111,16 @@ const roundBtn = (name, label, onclick, cls = '') => el('button', { cls: `round 
 const dockBtn = (name, label, onclick, props = {}) => el('button', { cls: 'dockbtn', onclick, ...props }, icon(name), el('span', {}, label));
 const undoBtn = () => { const b = roundBtn('undo', 'Undo', goBack); b.classList.add('undo'); return b; };
 // The whole song in one thin line, with the section you're making filled in. Tap to go between verse and chorus.
-function songStrip() {
-  const segs = song.parts.map((p, i) => ({ kind: p.kind, use: usesOf(p), i })); if (!segs.some(s => s.use === 'b')) segs.push({ kind: 'chorus', use: 'b', i: -1 });
-  const lead = k => k === 'verse' || k === 'chorus', turnTo = s => {
+// Extras belong to one section each, so there every section can be opened.
+function songStrip(b) {
+  const each = b.role === 'extra', segs = song.parts.map((p, i) => ({ kind: p.kind, use: usesOf(p), i })); if (!each && !segs.some(s => s.use === 'b')) segs.push({ kind: 'chorus', use: 'b', i: -1 });
+  const lead = k => each || k === 'verse' || k === 'chorus', turnTo = s => {
     if (taping) return; if (!lead(s.kind)) return toast(`The ${PARTS[s.kind].name.toLowerCase()} is made from your verse. On the song page you can choose who plays in it.`, 4500);
     if (s.i >= 0) aim(s.i); else aimAt(s.use); engine.settle(part); tuneBar = null; render(); // the music doesn't stop, it just moves on
   };
-  const nodes = segs.map(s => el('button', { cls: `seg ${lead(s.kind) ? '' : 'minor'}`, 'aria-pressed': String(lead(s.kind) && s.use === part), 'aria-label': `${PARTS[s.kind].name}${s.i >= 0 ? `, section ${s.i + 1}` : ''}`, onclick: () => turnTo(s) }, el('span', {}, PARTS[s.kind].name), el('i')));
+  const nodes = segs.map(s => el('button', { cls: `seg ${lead(s.kind) ? '' : 'minor'} ${each && b.a[s.i] ? 'has' : ''}`, 'aria-pressed': String(each ? s.i === spot : lead(s.kind) && s.use === part), 'aria-label': `${PARTS[s.kind].name}${s.i >= 0 ? `, section ${s.i + 1}` : ''}`, onclick: () => turnTo(s) }, el('span', {}, PARTS[s.kind].name), el('i')));
   const at = Math.max(0, segs.findIndex(s => s.i === spot && s.use === part)), bar = nodes[at].lastChild;
-  return { node: el('div', { cls: 'where', role: 'group', 'aria-label': 'Where you are in the song' }, nodes), frame: now => { bar.style.transform = `scaleX(${((now.bar * 16 + now.i + now.frac) / LOOP).toFixed(3)})`; }, still: () => { bar.style.transform = 'scaleX(0)'; } };
+  return { node: el('div', { cls: 'where', role: 'group', 'aria-label': 'Where you are in the song' }, nodes), frame: now => { bar.style.transform = `scaleX(${((now.bar * 16 + now.i + now.frac) / LOOP).toFixed(3)})`; }, still: () => { bar.style.transform = 'scaleX(0)'; }, mark: x => { if (each) segs.forEach((s, i) => nodes[i].classList.toggle('has', !!x.a[s.i])); } };
 }
 // Four turns of the beat make one section. The wheel that's spinning is the bar you're hearing.
 function turns() {
@@ -202,49 +204,56 @@ SCREENS.found = () => {
 SCREENS.studio = () => {
   const nudge = nudgeBox(), body = el('div', { cls: 'studio-body' }), save = el('button', { cls: 'pill strong', onclick: () => nameSheet() }, 'Save');
   const feel = dockBtn('heart', 'Feeling', () => go('feel')), more = dockBtn('plus', 'Add', addSheet), hear = dockBtn('star', 'Listen', () => { halt(); go('listen', { from: 'studio' }); }), play = playButton();
+  const mode = el('div', { cls: 'mapmode' }, choice([['make', 'Make it', icon('pencil')], ['swap', 'In and out', icon('swap')]], 'make', v => { swapping = v === 'swap'; live.refresh(); }, 'What tapping a square does'));
   const page = el('main', { cls: 'screen studio' },
     el('header', { cls: 'top' }, roundBtn('back', 'My songs', up),
       el('button', { cls: 'title', onclick: () => nameSheet() }, el('span', {}, song.name || 'New song'), icon('pencil')), undoBtn(), save),
-    nudge, body, el('footer', { cls: 'dock' }, feel, dockBtn('speed', 'Speed', speedSheet), play, more, hear));
+    nudge, mode, body, el('footer', { cls: 'dock' }, feel, dockBtn('speed', 'Speed', speedSheet), play, more, hear));
   live.refresh = () => {
     const none = songEmpty(song); [save, hear, play].forEach(b => { b.disabled = none; }); feel.disabled = !song.blocks.length; more.disabled = !song.blocks.length || song.blocks.length >= MAX_BLOCKS;
-    engine.ears.off = new Set(song.parts[spot] ? song.parts[spot].off : []); drawMap(body, nudge);
+    mode.hidden = none; engine.ears.off = new Set(song.parts[spot] ? song.parts[spot].off : []); drawMap(body, nudge);
   };
   return page;
 };
 // Start a row. The very first beat needs no choosing: straight to the wheel.
-function follow(role) {
-  aimAt('a'); if (role === 'chords' && !song.mood) return go('feel');
-  if (role !== 'beat' || song.blocks.length) return soundSheet(role);
+// i = the section whose square was tapped. Tap a chorus square and it's made for the chorus; tap the intro and it's in the intro.
+function follow(role, i = -1) {
+  if (role === 'extra') return openExtras(Math.max(0, i));
+  if (i >= 0 && usesOf(song.parts[i]) === 'b' && role !== 'chords' && song.blocks.length) aim(i); else aimAt('a');
+  if (role === 'chords' && !song.mood) return go('feel');
+  if (role !== 'beat' || song.blocks.length) return soundSheet(role, null, i);
   const b = newBlock('beat'); change(s => { s.blocks.push(b); }, { redraw: false }); go('editor', { block: b.id });
 }
 
 /* The song map: instruments down the side, sections across. Every square is a picture of what plays there.
-   Tap one to go in and make it. Tap an empty one to fill it. Tap a section's name to choose who's in it. */
+   Tap one to go in and make it. Tap an empty one to fill it. Tap a section's name to choose who's in it.
+   Or turn on "In and out", and every tap is a light switch. Rain and extras are always like that. */
 function drawMap(body, nudge) {
-  const tip = mapNudge(song), old = body.querySelector('.map'), keep = [body.scrollTop, old ? old.scrollLeft : 0], lead = k => k === 'verse' || k === 'chorus';
+  const tip = swapping ? { say: 'Tap a square to put it in, or to take it out.', done: true } : mapNudge(song), old = body.querySelector('.map'), keep = [body.scrollTop, old ? old.scrollLeft : 0], lead = k => k === 'verse' || k === 'chorus';
   const first = k => song.parts.findIndex(p => p.kind === k), v = Math.max(0, first('verse')), c = first('chorus');
-  setNudge(nudge, tip, tip.name ? el('button', { cls: 'pill strong', onclick: () => nameSheet() }, 'Name it') : tip.grow ? el('button', { cls: 'pill strong', onclick: () => change(s => { s.parts = planParts(); }) }, 'Stretch it') : null);
+  setNudge(nudge, tip, tip.name ? el('button', { cls: 'pill strong', onclick: () => nameSheet() }, 'Name it') : tip.grow ? el('button', { cls: 'pill strong', onclick: () => change(stretch) }, 'Stretch it') : null);
   const rows = ORDER.flatMap(r => { const have = song.blocks.filter(b => b.role === r); return have.length ? have.map(b => [r, b]) : song.blocks.length < MAX_BLOCKS ? [[r, null]] : []; });
-  const open = (b, i) => { aim(i); go('editor', { block: b.id }); }, held = (node, b, i) => hold(node, () => { aim(i); tweakSheet(b); }), t = Math.round(songSeconds(song));
+  const open = (b, i) => { aim(i); go('editor', { block: b.id }); }, flip = (b, i, on) => { change(s => putIn(s, i, b, on)); pop(body.querySelector(`[data-row="${b.id}"][data-part="${i}"]`), 1.12, 220); }, held = (node, b, i) => hold(node, () => { aim(i); tweakSheet(b); }), t = Math.round(songSeconds(song));
   const kids = [el('small', { cls: 'length' }, songEmpty(song) ? '' : t < 60 ? `${t} sec` : `${Math.floor(t / 60)} min ${t % 60 ? `${t % 60} sec` : ''}`),
     ...song.parts.map((p, i) => el('button', { cls: `sec ${p.kind}`, data: { part: i }, 'aria-label': `${PARTS[p.kind].name}, section ${i + 1}. Who plays?`, disabled: !song.blocks.length, onclick: () => sectionSheet(i) }, el('b', {}, PARTS[p.kind].name)))];
   for (const [r, b] of rows) {
     if (!b) { // nothing here yet
       const next = tip.role === r;
       kids.push(el('button', { cls: `who ${r} blank`, 'aria-label': `Add ${ROLES[r].name.toLowerCase()}`, onclick: () => follow(r) }, el('span', { html: SHAPE[r] }), el('small', {}, ROLES[r].name)),
-        ...song.parts.map((p, i) => el('button', { cls: `cell ${r} blank ${next && i === v ? 'start wanted' : ''}`, data: { part: i }, tabIndex: -1, 'aria-label': `Add ${ROLES[r].name.toLowerCase()}`, onclick: () => follow(r) }, next && i === v && icon('plus')))); continue;
+        ...song.parts.map((p, i) => el('button', { cls: `cell ${r} blank ${next && i === (r === 'air' || r === 'extra' ? 0 : v) ? 'start wanted' : ''}`, data: { part: i }, tabIndex: -1, 'aria-label': `Add ${ROLES[r].name.toLowerCase()}`, onclick: () => follow(r, i) }, next && i === (tip.role === 'air' || r === 'extra' ? 0 : v) && icon('plus')))); continue;
     }
     const name = INST[b.inst].name, empty = blockEmpty(b);
-    kids.push(held(el('button', { cls: `who ${r} ${b.mute ? 'muted' : ''}`, 'aria-label': `${name}. Change it`, onclick: () => { aimAt('a'); go('editor', { block: b.id }); } }, el('span', { html: picture(b.inst) }), el('small', {}, name)), b, v),
+    kids.push(held(el('button', { cls: `who ${r} ${b.mute ? 'muted' : ''}`, 'aria-label': `${name}. Change it`, onclick: () => { if (r === 'extra') aim(Math.max(0, song.parts.findIndex((p, i) => b.a[i]))); else aimAt('a'); go('editor', { block: b.id }); } }, el('span', { html: picture(b.inst) }), el('small', {}, name)), b, v),
       ...song.parts.map((p, i) => {
-        const rests = p.off.includes(b.id), where = PARTS[p.kind].name;
+        const rests = !plays(song, i, b), where = PARTS[p.kind].name, use = usesOf(p), at = { part: i, row: b.id };
+        if (r === 'extra' && !b.a[i]) return el('button', { cls: 'cell extra rests', data: at, 'aria-label': `No extras in the ${where.toLowerCase()} yet. Add some`, onclick: () => open(b, i) }, icon('plus'));
         if (empty) return el('button', { cls: `cell ${r} blank ${i === v ? 'start wanted' : ''}`, data: { part: i }, tabIndex: -1, 'aria-label': `Fill in ${name}`, onclick: () => open(b, lead(p.kind) ? i : v) }, i === v && icon('plus'));
-        if (rests) return el('button', { cls: `cell ${r} rests`, data: { part: i }, 'aria-label': `${name} rests in the ${where.toLowerCase()}. Bring it in`, onclick: () => change(s => { const q = s.parts[i]; q.off = q.off.filter(x => x !== b.id); q.own = true; }) });
-        return held(el('button', { cls: `cell ${r} ${b.mute ? 'muted' : ''} ${tip.chorus && i === c ? 'wanted' : ''}`, data: { part: i, block: b.id }, 'aria-label': lead(p.kind) ? `${name} in the ${where.toLowerCase()}. Change it` : `${name} plays in the ${where.toLowerCase()}`, html: tileArt(song, b, usesOf(p)), onclick: () => (lead(p.kind) ? open(b, i) : sectionSheet(i)) }), b, i);
+        if (restsIn(song, b, use)) return el('button', { cls: `cell ${r} blank unmade`, data: at, 'aria-label': `${name} has nothing to play in the ${where.toLowerCase()} yet. Make something`, onclick: () => open(b, lead(p.kind) ? i : v) }, icon('pencil'));
+        if (rests) return held(el('button', { cls: `cell ${r} rests`, data: at, 'aria-label': `${name} is out of the ${where.toLowerCase()}. Put it in`, onclick: () => flip(b, i, true) }, icon('plus')), b, i);
+        return held(el('button', { cls: `cell ${r} ${b.mute ? 'muted' : ''} ${tip.chorus && i === c ? 'wanted' : ''}`, data: { ...at, block: b.id }, 'aria-label': swapping || r === 'air' ? `${name} is in the ${where.toLowerCase()}. Take it out` : r === 'extra' || lead(p.kind) ? `${name} in the ${where.toLowerCase()}. Change it` : `${name} plays in the ${where.toLowerCase()}`, html: tileArt(song, b, use, i) + (swapping ? `<span class="tick">${ICON.check}</span>` : ''), onclick: () => (swapping || r === 'air' ? flip(b, i, false) : r === 'extra' || lead(p.kind) ? open(b, i) : sectionSheet(i)) }), b, i);
       }));
   }
-  const map = el('div', { cls: 'map', style: `--n:${song.parts.length};--rows:${rows.length}` }, kids), sweep = el('i', { cls: 'sweep' }); map.append(sweep);
+  const map = el('div', { cls: `map ${swapping ? 'swap' : ''}`, style: `--n:${song.parts.length};--rows:${rows.length}` }, kids), sweep = el('i', { cls: 'sweep' }); map.append(sweep);
   body.replaceChildren(map); body.scrollTop = keep[0]; map.scrollLeft = keep[1];
   let cur = -1, box = [0, 0], hands = [];
   live.frame = now => {
@@ -262,43 +271,58 @@ const ABOUT_PART = { intro: 'It’s made from your verse. Fewer players here lea
 function sectionSheet(i) {
   const p = () => song.parts[i], grid = el('div', { cls: 'sounds' }), acts = el('div', { cls: 'items' }), kind = p().kind, has = r => song.blocks.some(b => b.role === r);
   const draw = () => {
-    grid.replaceChildren(...song.blocks.filter(b => !blockEmpty(b)).map(b => { const on = !p().off.includes(b.id); return el('button', { cls: `sound player ${b.role}`, 'aria-pressed': String(on), onclick: () => { change(() => { const q = p(); q.off = on ? [...q.off, b.id] : q.off.filter(x => x !== b.id); q.own = true; }); draw(); } }, el('span', { html: picture(b.inst) }), el('b', {}, INST[b.inst].name)); }));
+    grid.replaceChildren(...song.blocks.filter(b => !blockEmpty(b)).map(b => { const on = plays(song, i, b); return el('button', { cls: `sound player ${b.role}`, 'aria-pressed': String(on), onclick: () => { if (b.role === 'extra' && !b.a[i]) return openExtras(i); change(s => putIn(s, i, b, !on)); draw(); } }, el('span', { html: picture(b.inst) }), el('b', {}, INST[b.inst].name)); }));
     acts.replaceChildren(el('button', { cls: 'item', onclick: () => { closeSheet(); play('song', i); } }, icon('play'), 'Hear it from here'),
       ...(has('beat') && i ? [el('button', { cls: 'item', onclick: () => { change(() => { p().fill = !p().fill; }); draw(); } }, icon('roll'), p().fill ? 'Take away the drum roll' : 'Drum roll into it')] : []),
-      ...(p().own ? [el('button', { cls: 'item', onclick: () => { change(() => { p().own = false; }); draw(); } }, icon('idea'), 'Choose the players for me')] : []));
+      ...(has('extra') || song.blocks.length < MAX_BLOCKS ? [el('button', { cls: 'item', onclick: () => openExtras(i) }, icon('star'), has('extra') && song.blocks.some(b => b.role === 'extra' && b.a[i]) ? 'Change its extras' : 'Put an extra in: a cheer, a crash, a cow')] : []),
+      ...(chosen(song, i) ? [el('button', { cls: 'item', onclick: () => { change(s => letGo(s, i)); draw(); } }, icon('idea'), 'Choose the players for me')] : []));
   };
   draw(); sheet(PARTS[kind].name, [el('p', {}, ABOUT_PART[kind]), el('div', { cls: 'field' }, el('b', {}, 'Who’s playing?'), grid), acts]);
 }
 function addSheet() {
-  sheet('Add an instrument', el('div', { cls: 'families' }, ORDER.map(r => el('button', { cls: `family ${r}`, onclick: () => follow(r) }, el('span', { html: SHAPE[r] }), el('span', {}, el('b', {}, ROLES[r].name), el('small', {}, ROLES[r].line))))));
+  sheet('What shall we add?', el('div', { cls: 'families' }, ORDER.map(r => el('button', { cls: `family ${r}`, onclick: () => follow(r) }, el('span', { html: SHAPE[r] }), el('span', {}, el('b', {}, ROLES[r].name), el('small', {}, ROLES[r].line))))));
 }
 
 // Pick an instrument, either for a new block or to swap the voice of one you have.
-function soundSheet(role, block) {
-  let chosen = block ? block.inst : null;
+// into = the section whose square was tapped, if one was.
+function soundSheet(role, block, into = -1) {
+  let chosen = block ? block.inst : null; const placing = role === 'air' && !block, spots = new Set(into >= 0 ? [into] : []);
   const grids = (role !== 'voice' ? [['', ROLES[role].insts]] : block ? [['', ROLES.voice.insts.filter(i => i !== 'me')]] : [['Your own voice', ['me', 'word']], ['Or borrow a singer', ['high', 'low', 'crowd', 'bot']]]).map(([t, ids]) => [t, ids, el('div', { cls: `sounds ${ids[0] === 'me' ? 'pair' : ''}` })]);
   const audition = inst => {
     engine.wake(); const b = block || { ...newBlock(role, inst), id: `try${inst}` }; const s = preview || song;
-    if (role === 'beat') [['boom', 0], ['tick', 180], ['crack', 360], ['tick', 540]].forEach(([l, t]) => setTimeout(() => engine.tapDrum(b, l), t));
+    if (role === 'air') engine.tapAir(b);
+    else if (role === 'beat') [['boom', 0], ['tick', 180], ['crack', 360], ['tick', 540]].forEach(([l, t]) => setTimeout(() => engine.tapDrum(b, l), t));
     else if (role === 'chords') engine.tapChord(b, 0, 1.3);
     else if (role === 'bass') [0, 2, 4].forEach((r, k) => setTimeout(() => engine.tapNote(b, bassNote(s.mood, s.key, 0, r), 0.3), k * 230));
     else if (isTune(b)) [0, 2, 3, 5].forEach((r, k) => setTimeout(() => engine.tapNote(b, tuneNote(s.mood, s.key, 5, r), 0.28), k * 170));
   };
-  const quiet = id => role === 'air' || id === 'me' || (id === 'word' && !(block && block.clip));
+  const quiet = id => id === 'me' || (id === 'word' && !(block && block.clip));
   const draw = () => grids.forEach(([, ids, grid]) => grid.replaceChildren(...ids.map(id => el('button', { cls: `sound ${role}`, 'aria-pressed': String(id === chosen), onclick: () => {
     chosen = id;
     if (block) { const was = block.inst; change(() => { block.inst = id; }); if (was !== id) discover('timbre'); }
     if (!(block && engine.playing) && !quiet(id)) audition(id);
-    draw(); addBtn.disabled = false;
+    draw(); ready();
   } }, el('span', { html: picture(id) }), el('b', {}, INST[id].name), role === 'voice' && !block && INST[id].line && el('small', {}, INST[id].line)))));
+  const ready = () => { if (block) return; addBtn.disabled = !chosen || (placing && !spots.size); addBtn.textContent = placing && chosen && !spots.size ? 'Now choose where' : `Add ${ROLES[role].name.toLowerCase()}`; };
   const addBtn = el('button', { cls: 'pill strong big', disabled: !chosen, onclick: () => {
     if (block) return closeSheet();
     if (role !== 'beat' && role !== 'air' && chosen !== 'me' && !song.mood) { song.mood = 'sunny'; song.key = MOODS.sunny.key; }
-    const b = newBlock(role, chosen); change(s => { s.blocks.push(b); }, { redraw: false });
-    if (role === 'air') { startIfQuiet(); go('studio'); } else go('editor', { block: b.id }); // everything but air starts silent, and waits for you
+    const b = newBlock(role, chosen); change(s => { s.blocks.push(b); if (placing) spots.forEach(i => putIn(s, i, b, true)); else { arrange(s); if (into >= 0 && !plays(s, into, b)) putIn(s, into, b, true); } }, { redraw: false });
+    if (role === 'air') { engine.hushExtra(); go('studio'); } else go('editor', { block: b.id }); // everything but air starts silent, and waits for you
   } }, block ? 'Done' : `Add ${ROLES[role].name.toLowerCase()}`);
-  draw(); sheet(block ? 'Change the sound' : role === 'voice' ? 'Who’s singing?' : `Pick a ${ROLES[role].name.toLowerCase()} sound`.replace('a air', 'an air'), [grids.map(([t, , g]) => (t ? el('div', { cls: 'field' }, el('b', {}, t), g) : g)), el('div', { cls: 'row end' }, addBtn)], { onclose: () => { if (!block && engine.rig) ROLES[role].insts.forEach(i => setTimeout(() => engine.rig.drop(`try${i}`), 2500)); } });
+  draw(); ready(); sheet(block ? 'Change the sound' : role === 'voice' ? 'Who’s singing?' : `Pick a ${ROLES[role].name.toLowerCase()} sound`.replace('a air', 'an air'), [grids.map(([t, , g]) => (t ? el('div', { cls: 'field' }, el('b', {}, t), g) : g)), placing && el('div', { cls: 'field' }, el('b', {}, 'Where should it play?'), whereChips(i => spots.has(i), (which, on) => { which.forEach(i => (on ? spots.add(i) : spots.delete(i))); ready(); })), el('div', { cls: 'row end' }, addBtn)], { onclose: () => { if (role === 'air') engine.hushExtra(); if (!block && engine.rig) ROLES[role].insts.forEach(i => setTimeout(() => engine.rig.drop(`try${i}`), 2500)); } });
 }
+
+// A little map of the song to switch on and off. is(i) = is it on? set([i], on) = make it so.
+function whereChips(is, set) {
+  const row = el('div', { cls: 'spots', role: 'group', 'aria-label': 'Where it plays' });
+  const draw = () => {
+    const all = song.parts.every((p, i) => is(i));
+    row.replaceChildren(...song.parts.map((p, i) => el('button', { cls: `spot ${p.kind}`, 'aria-pressed': String(is(i)), onclick: () => { set([i], !is(i)); draw(); } }, el('span', {}, PARTS[p.kind].name))), el('button', { cls: 'linkish', onclick: () => { set(song.parts.map((p, i) => i).filter(i => is(i) === all), !all); draw(); } }, all ? 'None of it' : 'All of it'));
+  };
+  draw(); return row;
+}
+const whereFor = b => whereChips(i => plays(song, i, b), (which, on) => change(s => which.forEach(i => putIn(s, i, b, on))));
 
 function speedSheet() {
   const slow = bpm => `${tempoWord(bpm).kid} · ${bpm}`;
@@ -359,20 +383,21 @@ const moodArt = id => `<svg viewBox="0 0 100 100" preserveAspectRatio="xMaxYMax 
 // ================================================================ the editors
 SCREENS.editor = () => {
   const b = blockOf(view.block); if (!b) { view = { name: 'studio' }; return SCREENS.studio(); }
-  const nudge = nudgeBox(), stage = el('div', { cls: 'stage' }), tools = el('div', { cls: 'tools' }), strip = songStrip(), wheel = turns(), hear = band(b), switches = el('div', { cls: 'switches' }, hear.row);
+  if (b.role === 'extra') engine.ears.off = new Set(song.parts[spot].off.filter(id => id !== b.id)); // hear who's really there
+  const nudge = nudgeBox(), stage = el('div', { cls: 'stage' }), tools = el('div', { cls: 'tools' }), strip = songStrip(b), wheel = turns(), hear = band(b), switches = el('div', { cls: 'switches' }, hear.row);
   const mine = isTake(b), face = () => (mine ? wordsSheet() : soundSheet(b.role, blockOf(view.block)));
   const page = el('main', { cls: `screen editor ed-${b.role} ${mine ? 'ed-take' : isTune(b) ? 'ed-notes' : ''}` },
     el('header', { cls: 'top' }, roundBtn('back', 'Back to the song', () => go('studio')),
-      el('button', { cls: 'title inst', onclick: face }, el('span', { cls: `voice-pic ${b.role}`, html: picture(b.inst) }), el('span', {}, INST[b.inst].name)),
+      el(b.role === 'extra' ? 'div' : 'button', { cls: 'title inst', onclick: b.role === 'extra' ? null : face }, el('span', { cls: `voice-pic ${b.role}`, html: picture(b.inst) }), el('span', {}, INST[b.inst].name)),
       undoBtn(), el('button', { cls: 'pill strong', onclick: () => go('studio') }, 'Done')),
-    nudge, strip.node, switches, stage, tools,
-    el('footer', { cls: 'dock' }, mine ? dockBtn('words', 'Words', face) : dockBtn('sound', 'Sound', face),
+    nudge, b.role !== 'air' && strip.node, switches, stage, tools,
+    el('footer', { cls: 'dock' }, b.role === 'extra' ? dockBtn('copy', 'Copy', copyExtras) : mine ? dockBtn('words', 'Words', face) : dockBtn('sound', 'Sound', face),
       b.role !== 'air' ? dockBtn('idea', 'Idea', () => idea(blockOf(view.block))) : el('span'),
       playButton(), hear.any ? hear.solo : dockBtn('speed', 'Speed', speedSheet), dockBtn('tweak', 'More', () => tweakSheet(blockOf(view.block)))));
-  const make = { beat: beatEditor, chords: chordEditor, bass: bassEditor, tune: tuneEditor, voice: mine ? takeEditor : tuneEditor, air: airEditor }[b.role];
+  const make = { beat: beatEditor, chords: chordEditor, bass: bassEditor, tune: tuneEditor, voice: mine ? takeEditor : tuneEditor, air: airEditor, extra: extraEditor }[b.role];
   const redraw = make(stage, tools, nudge, switches, wheel); if (!wheel.placed) stage.prepend(wheel.row);
   const pic = page.querySelector('.voice-pic'), nm = page.querySelector('.inst > span:last-child'), own = { ...live };
-  live.refresh = () => { const x = blockOf(view.block); if (!x) return; pic.innerHTML = picture(x.inst); nm.textContent = INST[x.inst].name; wheel.draw(); redraw(x); wheel.again(); hear.draw(); };
+  live.refresh = () => { const x = blockOf(view.block); if (!x) return; pic.innerHTML = picture(x.inst); nm.textContent = INST[x.inst].name; wheel.draw(); redraw(x); wheel.again(); hear.draw(); strip.mark(x); };
   live.frame = now => { if (!now.count) { strip.frame(now); wheel.frame(now); } if (own.frame) own.frame(now); };
   live.hit = (id, info, ev) => { wheel.hit(id, info, ev); if (own.hit) own.hit(id, info, ev); };
   live.still = () => { strip.still(); wheel.still(); if (own.still) own.still(); };
@@ -384,7 +409,8 @@ function idea(b) {
   const ring = p => (b.touch === 'smooth' ? ringOn(p, 16) : p); // smooth notes run into each other, bouncy ones don't
   change(s => {
     if (b.role === 'beat') { const p = beatIdea(); if (part === 'b') b.b = p; else b.a = p; }
-    if (b.role === 'chords') { if (s.blocks.filter(x => x.role === 'chords').length < 2 || progOf(s, part).includes('.')) s.prog[part] = chordIdea(s); b[part] = rhythmIdea(); }
+    if (b.role === 'chords') { if (s.blocks.filter(x => x.role === 'chords').length < 2 || progOf(s, part).includes('.')) s.prog[part] = chordIdea(s); b[part] = rhythmIdea(INST[b.inst].power); }
+    if (b.role === 'extra') { const x = extraIdea(extrasIn(b, spot), SETS[drawer].of); if (x) { b.a[spot] = { ...extrasIn(b, spot), [x[0]]: x[1] }; delete s.parts[spot].set[b.id]; hearBar(x[0] >> 2); } }
     if (b.role === 'bass') { b[part] = ring(bassIdea(s, part)); }
     if (isTune(b)) { // one bar at a time, so nothing you've already made is lost
       const now = pat(b, part), start = hits(now[0]).map(i => [i, parseInt(now[0][i], 36)]), p = tuneIdea(s, b, part, tuneBar && tuneBar < ALL ? start : null);
@@ -398,6 +424,7 @@ function tweakSheet(b) {
   const later = done => { if (!done) return; undo.push(before); before = JSON.stringify(song); touch({ redraw: false }); };
   const items = [slider('Loudness', b.vol, 0, 100, (v, done) => { b.vol = v; if (engine.rig && engine.rig.chains.has(b.id)) engine.rig.chain(b, song); later(done); }, v => (v < 1 ? 'Silent' : v < 40 ? 'Quiet' : v < 75 ? 'Middle' : 'Loud'), ['Quiet', 'Loud'])];
   if (isTake(b) && pat(b, part).clip) items.push(slider('Timing', pat(b, part).slide, -300, 300, (v, done) => { pat(b, part).slide = Math.abs(v) < 12 ? 0 : v; if (done) prefs.set('slide', pat(b, part).slide); later(done); }, v => (Math.abs(v) < 12 ? 'As you sang it' : `${Math.abs(v)} ms ${v < 0 ? 'earlier' : 'later'}`), ['Earlier', 'Later']));
+  if (!isPlaced(b) && !blockEmpty(b)) items.push(el('div', { cls: 'field' }, el('b', {}, 'Where it plays'), whereFor(b)));
   if ('touch' in b) items.push(el('div', { cls: 'field' }, el('b', {}, 'Touch'), choice([['smooth', 'Smooth'], ['bouncy', 'Bouncy']], b.touch, v => change(() => { b.touch = v; }), 'Touch')));
   if ('scale' in b) items.push(el('div', { cls: 'field' }, el('b', {}, 'Notes to choose from'), choice([['5', '5, always friendly'], ['7', '7, more colours']], String(b.scale), v => change(() => {
     const to = +v; for (const k of ['a', 'b']) if (b[k]) b[k] = b[k].map(s => [...s].map(c => (!isNote(c) ? c : convertRow(song.mood, b.scale, to, parseInt(c, 36)).toString(36))).join('')); b.scale = to;
@@ -407,8 +434,9 @@ function tweakSheet(b) {
     part === 'b' && (b.b || (b.role === 'chords' && song.prog.b)) && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords') s.prog.b = null; b.b = null; }); closeSheet(); } }, icon('copy'), 'Go back to the verse version'),
     song.blocks.length > 1 && el('button', { cls: 'item', onclick: () => { change(() => { b.mute = !b.mute; }); closeSheet(); } }, icon(b.mute ? 'sound' : 'mute'), b.mute ? 'Bring it back' : 'Leave it out for now'),
     isTune(b) && tuneBar !== null && tuneBar < ALL && el('button', { cls: 'item', onclick: () => { change(() => { b[part] = setBar(pat(b, part), tuneBar, EMPTY); }); closeSheet(); } }, icon('close'), `Rub out bar ${tuneBar + 1}`),
-    b.role !== 'air' && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords' && s.blocks.filter(x => x.role === 'chords').length < 2) s.prog[part] = '....'; b[part] = blankPattern(b.role, b.inst); }); closeSheet(); } }, icon('close'), 'Rub it all out'),
-    el('button', { cls: 'item danger', onclick: () => { change(s => { s.blocks = s.blocks.filter(x => x.id !== b.id); s.parts.forEach(p => { p.off = p.off.filter(i => i !== b.id); }); }, { redraw: false }); if (engine.rig) engine.rig.drop(b.id); if (!song.blocks.length) halt(); go('studio'); } }, icon('bin'), 'Delete it from the song')));
+    b.role === 'extra' && b.a[spot] && el('button', { cls: 'item', onclick: () => { change(() => { delete b.a[spot]; }); closeSheet(); } }, icon('close'), `Take them all out of the ${PARTS[song.parts[spot].kind].name.toLowerCase()}`),
+    !isPlaced(b) && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords' && s.blocks.filter(x => x.role === 'chords').length < 2) s.prog[part] = '....'; b[part] = blankPattern(b.role, b.inst); }); closeSheet(); } }, icon('close'), 'Rub it all out'),
+    el('button', { cls: 'item danger', onclick: () => { change(s => remove(s, b.id), { redraw: false }); if (engine.rig) engine.rig.drop(b.id); if (!song.blocks.length) halt(); go('studio'); } }, icon('bin'), 'Delete it from the song')));
   sheet(INST[b.inst].name, items);
 }
 
@@ -480,15 +508,23 @@ function beatEditor(stage, tools, nudge) {
   return draw;
 }
 
+// A button that's always there, with everything that could be copied dropping down from it.
+function copyMenu(label, items) { const b = el('button', { cls: 'pill quiet copy', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => menu(b, items()) }, icon('copy'), el('span', {}, label), icon('down')); return b; }
+
 // ---------------------------------------------------------------- chords: four boxes to fill, one for each turn of the wheel
 function chordEditor(stage, tools, nudge, switches, turn) {
   const me = () => blockOf(view.block), inBar = i => chordIn(song, me(), part, i), four = [0, 1, 2, 3]; turn.placed = true;
   let sel = Math.max(0, four.findIndex(i => !inBar(i)));
   const empty = i => { sel = i; if (inBar(i)) change(() => putChord(song, me(), part, i, null)); };
   const slots = four.map(i => hold(el('button', { cls: 'slot', data: { bar: i }, onclick: () => { sel = i; const c = inBar(i); if (engine.playing) { if (c) engine.hop(i); } else if (c) engine.tapChord(me(), c.chord, 1.2); live.refresh(); } }), () => empty(i)));
-  const stairs = el('div', { cls: 'stairs', role: 'group', 'aria-label': 'Chords' }), styles = el('div', { cls: 'styles' }), which = el('b'), far = el('small', {}, 'Taller is further from Home'), clear = el('button', { cls: 'linkish', onclick: () => empty(sel) }, 'Empty this box'), how = el('b'), same = el('button', { cls: 'linkish', onclick: () => { const c = inBar(sel); if (!c) return; change(() => { four.forEach(i => { const x = inBar(i); if (x) putChord(song, me(), part, i, x.chord, c.how); }); }); startIfQuiet(); } }, 'Same in every box');
+  const stairs = el('div', { cls: 'stairs', role: 'group', 'aria-label': 'Chords' }), styles = el('div', { cls: 'styles' }), which = el('b'), far = el('small', {}, 'Taller is further from Home'), clear = el('button', { cls: 'linkish', onclick: () => empty(sel) }, 'Empty it'), how = el('b'), same = el('button', { cls: 'linkish', onclick: () => { const c = inBar(sel); if (!c) return; change(() => { four.forEach(i => { const x = inBar(i); if (x) putChord(song, me(), part, i, x.chord, c.how); }); }); startIfQuiet(); } }, 'Same in every box');
+  const copies = () => {
+    const b = me(), use = part === 'b' ? 'a' : 'b', split = song.prog.b || b.b, from = (q, head, all) => { const got = four.filter(i => chordIn(song, b, q, i) && (all || i !== sel)); return got.length ? [...(split ? [{ head }] : []), ...got.map(i => { const c = chordIn(song, b, q, i); return { body: [el('b', {}, `Box ${i + 1}`), el('span', {}, `${MOODS[song.mood].chords[c.chord].n} ${chordName(song.mood, song.key, c.chord)}`), el('i', { cls: 'how', html: styleIcon(c.how) })], go: () => { const to = sel; change(() => putChord(song, b, part, to, c.chord, c.how)); hearBar(to); } }; })] : []; };
+    return [...from(part, part === 'b' ? 'This chorus' : 'This verse'), ...(split ? from(use, part === 'b' ? 'The verse' : 'The chorus', true) : [])];
+  };
+  const copyBtn = copyMenu('Copy', copies);
   stage.append(el('div', { cls: 'slots' }, slots.map((s, i) => el('div', { cls: 'slotcol' }, turn.discs[i], s))));
-  tools.append(el('div', { cls: 'pickhead' }, which, far, clear), stairs, el('div', { cls: 'pickhead' }, how, same), styles);
+  tools.append(el('div', { cls: 'pickhead' }, which, far, clear, copyBtn), stairs, el('div', { cls: 'pickhead' }, how, same), styles);
   const choose = i => {
     const bar = sel, was = inBar(bar), off = was && was.chord === i, before = four.slice(0, bar).reverse().map(inBar).find(Boolean) || four.map(inBar).find(Boolean);
     if (!was) { const next = [...four.slice(bar + 1), ...four.slice(0, bar)].find(k => !inBar(k)); if (next !== undefined) sel = next; } // on to the next empty box
@@ -503,7 +539,7 @@ function chordEditor(stage, tools, nudge, switches, turn) {
       s.setAttribute('aria-label', `Box ${i + 1}: ${c ? `${m.chords[k].n}, ${chordName(song.mood, song.key, k)}, ${STYLES[c.how].name}` : 'empty'}`);
       s.replaceChildren(el('span', { cls: 'arches' }, k === null ? el('em', {}, i + 1) : el('span', { cls: `arch c${k} ${c ? '' : 'shy'}`, style: `--h:${k}` }, el('b', {}, m.chords[k].n), el('small', {}, chordName(song.mood, song.key, k)))), el('span', { cls: 'played', html: c ? styleIcon(c.how) : '' }));
     });
-    which.textContent = `Box ${sel + 1}: which chord?`; how.textContent = now ? `Box ${sel + 1}: how is it played?` : 'How is it played?'; far.hidden = !!now; clear.hidden = !now; same.hidden = !now || all.filter(Boolean).every(c => c.how === now.how);
+    which.textContent = `Box ${sel + 1}: which chord?`; how.textContent = now ? `Box ${sel + 1}: how is it played?` : 'How is it played?'; far.hidden = !!now; clear.hidden = !now; copyBtn.disabled = !copies().length; same.hidden = !now || all.filter(Boolean).every(c => c.how === now.how);
     stairs.replaceChildren(...four.concat(4, 5).map(i => el('button', { cls: `stair c${i} ${tip.bar === sel && (tip.glow || []).includes(i) && !(now && now.chord === i) ? 'wanted' : ''}`, style: `--h:${i}`, 'aria-pressed': String(!!now && now.chord === i), 'aria-label': `${m.chords[i].n}, ${chordName(song.mood, song.key, i)}`, onclick: () => choose(i) }, el('b', {}, m.chords[i].n), el('small', {}, chordName(song.mood, song.key, i)))));
     styles.classList.toggle('wanted', !!tip.how);
     styles.replaceChildren(...Object.entries(STYLES).map(([id, st]) => el('button', { cls: 'style', disabled: !now, 'aria-pressed': String(!!now && now.how === id), onclick: () => { change(() => putChord(song, b, part, sel, now.chord, id)); hearBar(sel); } }, el('span', { html: styleIcon(id) }), el('b', {}, st.name), el('small', {}, st.word))));
@@ -618,8 +654,15 @@ function tuneEditor(stage, tools, nudge, switches, turn) {
   const pick = i => { tuneBar = i; layout(); if (i === ALL) engine.hop(0); live.refresh(); };
   const tabs = el('div', { cls: 'bartabs' }), bell = el('div', { cls: 'keys' }), holder = el('div', { cls: 'gridwrap' }), how = el('p', { cls: 'fine how' });
   const recBtn = el('button', { cls: 'pill quiet rec', 'aria-label': 'Record', 'aria-pressed': 'false', onclick: () => { recording = !recording; recBtn.setAttribute('aria-pressed', String(recording)); if (recording) startIfQuiet(); } }, icon('rec'), el('span', {}, 'Record'));
+  // Always here: any bar can be copied into this one, from this part of the song or the other.
+  const little = (p, i) => el('span', { cls: 'mini' }, hits(p[i]).map(s => el('i', { style: `left:${s / 16 * 100}%;width:${Math.min(lasts(whole(p), i * 16 + s), 16 - s) / 16 * 100}%;bottom:${parseInt(p[i][s], 36) / TUNE_ROWS * 100}%` })));
+  const copies = () => {
+    const b = me(), p = pat(b, part), other = b.b ? (part === 'b' ? b.a : b.b) : null, from = (q, head, all) => { const got = [0, 1, 2, 3].filter(i => hits(q[i]).length && (all || i !== tuneBar)); return got.length ? [...(other ? [{ head }] : []), ...got.map(i => ({ body: [el('b', {}, `Bar ${i + 1}`), little(q, i)], go: () => { change(() => { b[part] = setBar(pat(b, part), tuneBar, q[i]); }); hearBar(tuneBar); } }))] : []; };
+    return tuneBar === ALL ? [] : [...from(p, part === 'b' ? 'This chorus' : 'This verse'), ...(other ? from(other, part === 'b' ? 'The verse' : 'The chorus', true) : [])];
+  };
+  const copyBtn = copyMenu('Copy a bar', copies);
   const mode = choice([['draw', 'Draw', icon('draw')], ['play', 'Play', icon('keys')]], hands, v => { hands = v; recording = false; recBtn.setAttribute('aria-pressed', 'false'); layout(); live.refresh(); }, 'Draw or play');
-  const voices = me().role === 'voice' ? singerTools() : null; stage.append(tabs, holder); switches.append(mode); tools.append(how, ...(voices ? [voices.box] : []), recBtn);
+  const voices = me().role === 'voice' ? singerTools() : null; stage.append(tabs, holder); switches.append(mode); tools.append(el('div', { cls: 'under' }, copyBtn, how, recBtn), ...(voices ? [voices.box] : []));
   const layout = () => { engine.only = tuneBar === ALL ? null : [tuneBar, tuneBar]; holder.replaceChildren(hands === 'draw' ? grid().field : bell); recBtn.hidden = hands === 'draw'; };
   // Each finger holds one key, and the note lasts as long as it does. Recording writes that length down too.
   const down = new Map(), letGo = (id, keep) => {
@@ -643,11 +686,11 @@ function tuneEditor(stage, tools, nudge, switches, turn) {
   return b => {
     const p = pat(b, part), tip = hint(song, b, part, tuneNudge(song, b, part, tuneBar)), act = tip.act; grid().draw(); if (hands === 'play') drawKeys();
     tabs.replaceChildren(...[0, 1, 2, 3].map(i => el('button', { 'aria-pressed': String(i === tuneBar), 'aria-label': `Bar ${i + 1}`, onclick: () => pick(i) }, turn.discs[i],
-      el('span', { cls: 'mini' }, hits(p[i]).map(s => el('i', { style: `left:${s / 16 * 100}%;width:${Math.min(lasts(whole(p), i * 16 + s), 16 - s) / 16 * 100}%;bottom:${parseInt(p[i][s], 36) / TUNE_ROWS * 100}%` }))), el('small', {}, el('b', {}, i + 1), ` ${chordName(song.mood, song.key, chords()[i])}`))),
+      little(p, i), el('small', {}, el('b', {}, i + 1), ` ${chordName(song.mood, song.key, chords()[i])}`))),
       el('button', { cls: 'whole', 'aria-pressed': String(tuneBar === ALL), 'aria-label': 'All four bars', onclick: () => pick(ALL) }, el('b', {}, 'All'), el('small', {}, '4'))); cur();
     how.textContent = hands === 'play' ? '' : tuneBar === ALL ? 'Tap a bar to change it.' : hits(p[tuneBar]).length ? HOW : '';
-    if (voices) voices.draw(b, tip);
-    setNudge(nudge, tip, act ? el('button', { cls: 'pill strong', onclick: () => { if ('go' in act) { pick(act.go); if (act.go === ALL) startIfQuiet(); } else { change(() => { const q = pat(b, part); b[part] = setBar(q, act.to, q[act.from]); }); startIfQuiet(); } } }, act.label) : null);
+    if (voices) voices.draw(b, tip); copyBtn.disabled = !copies().length; copyBtn.classList.toggle('wanted', !!tip.copy);
+    setNudge(nudge, tip, act ? el('button', { cls: 'pill strong', onclick: () => { pick(act.go); if (act.go === ALL) startIfQuiet(); } }, act.label) : null);
   };
 }
 
@@ -781,9 +824,54 @@ function takeEditor(stage, tools, nudge, switches, turn) {
   };
 }
 
-function airEditor(stage, tools, nudge) {
-  const t = el('div', { cls: 'bigtile' }); stage.append(t);
-  return b => { t.innerHTML = `<div class="tile air" data-block="${b.id}">${tileArt(song, b, part)}</div>`; setNudge(nudge, { say: 'Close your eyes. Where are you?' }); };
+function airEditor(stage, tools, nudge, switches, turn) {
+  const t = el('div', { cls: 'bigtile' }), spots = el('div', { cls: 'field' }); turn.placed = true; stage.append(t); tools.append(spots);
+  return b => {
+    t.innerHTML = `<div class="tile air" data-block="${b.id}">${tileArt(song, b, part)}</div>`; spots.replaceChildren(el('b', {}, `Where should the ${INST[b.inst].name.toLowerCase()} play?`), whereFor(b));
+    setNudge(nudge, { say: 'Close your eyes. Where are you?' });
+  };
+}
+
+// ---------------------------------------------------------------- extras: a board of sixteen beats, and a drawer full of noises
+let inHand = 'cheer', drawer = 'people';
+function openExtras(i, from) {
+  let b = song.blocks.find(x => x.role === 'extra'); if (!b) { b = newBlock('extra'); song.blocks.push(b); arrange(song); } // tidied away again if nothing's put in it
+  if (from) { drawer = from; inHand = SETS[from].of[0]; } aim(i); go('editor', { block: b.id });
+}
+const putExtra = (b, i, k, id) => change(s => { const q = { ...extrasIn(b, i) }; if (id) q[k] = id; else delete q[k]; if (Object.keys(q).length) b.a[i] = q; else delete b.a[i]; if (id) delete s.parts[i].set[b.id]; });
+function extraEditor(stage, tools, nudge, switches, turn) {
+  const me = () => blockOf(view.block), here = () => extrasIn(me(), spot), name = () => PARTS[song.parts[spot].kind].name.toLowerCase(); turn.placed = true;
+  const poke = k => {
+    if (here()[k]) return putExtra(me(), spot, k, null); putExtra(me(), spot, k, inHand);
+    if (engine.playing) return; if (song.blocks.some(b => b.role !== 'extra' && !b.mute && !engine.ears.off.has(b.id) && !blockEmpty(b))) hearBar(k >> 2); else engine.tapExtra(me(), inHand);
+  };
+  const squares = [...Array(16).keys()].map(k => hold(el('button', { cls: 'square', data: { beat: k }, onclick: () => poke(k) }), () => { if (here()[k]) putExtra(me(), spot, k, null); }));
+  const board = el('div', { cls: 'board' }, [0, 1, 2, 3].map(r => [turn.discs[r], ...squares.slice(r * 4, r * 4 + 4)])), tabs = el('div', { cls: 'drawers', role: 'group', 'aria-label': 'Kinds of sound' }), sounds = el('div', { cls: 'drawer' });
+  stage.append(board); tools.append(tabs, sounds); let shown = '', on = -1;
+  const fill = () => {
+    tabs.replaceChildren(...Object.entries(SETS).map(([id, s]) => el('button', { 'aria-pressed': String(id === drawer), onclick: () => { drawer = id; fill(); } }, s.name)));
+    sounds.replaceChildren(...SETS[drawer].of.map(id => el('button', { cls: `noise ${EXTRAS[id].sung ? 'sung' : ''}`, data: { id }, 'aria-pressed': String(id === inHand), onclick: () => { inHand = id; engine.tapExtra(me(), id); sounds.querySelectorAll('.noise').forEach(n => n.setAttribute('aria-pressed', String(n.dataset.id === id))); live.refresh(); } }, el('span', { html: picture(id) }), el('b', {}, EXTRAS[id].name))));
+    if (shown !== drawer) sounds.scrollTop = sounds.scrollLeft = 0; shown = drawer;
+  };
+  fill();
+  live.frame = now => { const k = now.bar * 4 + Math.floor(now.i / 4); if (k === on) return; if (squares[on]) squares[on].classList.remove('now'); on = k; if (squares[k]) squares[k].classList.add('now'); };
+  live.hit = (id, k) => { if (id === view.block) pop(squares[k], 1.12, 240); };
+  live.still = () => { if (squares[on]) squares[on].classList.remove('now'); on = -1; };
+  return () => {
+    const q = here(), ringing = {}; for (const k of Object.keys(q)) for (let j = 1; j < beatsLong(q[k], song.bpm) && +k + j < 16; j++) ringing[+k + j] = true;
+    squares.forEach((s, k) => {
+      const id = q[k]; s.className = `square ${id ? 'full' : ringing[k] ? 'rings' : ''} ${on === k ? 'now' : ''}`; s.setAttribute('aria-label', `Bar ${(k >> 2) + 1}, beat ${k % 4 + 1}: ${id ? `${EXTRAS[id].name}. Take it out` : `put in ${EXTRAS[inHand].name}`}`);
+      if (s.dataset.id !== (id || '')) { s.dataset.id = id || ''; s.replaceChildren(...(id ? [el('span', { html: picture(id) }), el('small', {}, EXTRAS[id].name)] : [el('em', {}, k % 4 + 1)])); }
+    });
+    const n = Object.keys(q).length;
+    setNudge(nudge, { say: !n ? `Pick a sound, then tap a square. It will only play here, in the ${name()}.` : n > 6 ? 'That’s a lot going on! One or two in the right place is funnier.' : `Only in the ${name()}. Tap a square again to take it out.`, done: n > 0 });
+  };
+}
+// Extras never spread by themselves, so here's how to have the same ones somewhere else.
+function copyExtras() {
+  const b = blockOf(view.block), from = spot, mine = JSON.stringify(extrasIn(b, from)), name = i => PARTS[song.parts[i].kind].name;
+  if (!b.a[from]) return toast('Put something in here first, then you can copy it.');
+  sheet(`Copy these from the ${name(from).toLowerCase()}`, [el('p', {}, 'Where else should they go?'), whereChips(i => i === from || JSON.stringify(extrasIn(b, i)) === mine, (which, on) => change(s => { for (const i of which) if (i !== from) { if (on) { b.a[i] = clone(extrasIn(b, from)); delete s.parts[i].set[b.id]; } else delete b.a[i]; } }))]);
 }
 
 // ================================================================ naming, listening, sharing

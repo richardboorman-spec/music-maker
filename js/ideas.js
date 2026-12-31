@@ -30,7 +30,7 @@ export function chordIdea(song) {
 }
 
 // How to play them: mostly one way, with something different to finish.
-export const rhythmIdea = () => one(['llll', 'pppp', 'pppb', 'llls', 'bbbb', 'rrrr', 'rrrl', 'sssp', 'pspb', 'lrlr', 'bbbs']);
+export const rhythmIdea = rocky => one(rocky ? ['cccc', 'cccl', 'cclp', 'llcc', 'cccs', 'llls', 'pccc'] : ['llll', 'pppp', 'pppb', 'llls', 'bbbb', 'rrrr', 'rrrl', 'sssp', 'pspb', 'lrlr', 'bbbs']);
 
 export function bassIdea(song, part) {
   const beat = song.blocks.find(b => b.role === 'beat');
@@ -38,6 +38,12 @@ export function bassIdea(song, part) {
   const at = new Set([0, ...(kicks.length ? kicks : [8]), ...one([[], [6], [14], [10], [6, 14], [4, 12], [2, 8]])]);
   const flavour = one([[0, 0, 0, 4], [0, 0, 2, 4], [0, 0, 0, 2], [0, 2, 3, 4], [0, 0, 4, 4]]);
   return steps([...at], i => String(i === 0 ? 0 : i === 8 ? one([0, 0, 2]) : one(flavour)));
+}
+
+// Something daft, somewhere nothing's happening yet. Most often at the end of a line, where there's a gap to fill.
+export function extraIdea(taken, sounds) {
+  const free = [...Array(16).keys()].filter(k => !(k in taken)); if (!free.length) return null; const best = free.filter(k => [6, 7, 12, 14, 15].includes(k));
+  return [one(best.length ? best : free), one(sounds)];
 }
 
 // Somewhere to start. Every one is meant to be crossed out and improved.

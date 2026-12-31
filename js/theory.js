@@ -9,17 +9,19 @@ export const LANES = [
 ];
 
 export const ROLES = {
-  beat:   { name: 'Beat',   line: 'What makes you move',   insts: ['band', 'boombox', 'dusty', 'kitchen', 'mouth'] },
-  chords: { name: 'Chords', line: 'What makes you feel',   insts: ['piano', 'softkeys', 'guitar', 'strings', 'choir'] },
-  bass:   { name: 'Bass',   line: 'What holds it together', insts: ['deep', 'upright', 'rubber'] },
-  tune:   { name: 'Tune',   line: 'What gets stuck in your head', insts: ['musicbox', 'marimba', 'flute', 'synth', 'piano', 'guitar', 'choir'] },
+  beat:   { name: 'Beat',   line: 'What makes you move',   insts: ['band', 'rock', 'boombox', 'dusty', 'kitchen', 'mouth'] },
+  chords: { name: 'Chords', line: 'What makes you feel',   insts: ['piano', 'softkeys', 'guitar', 'crunch', 'organ', 'strings', 'choir'] },
+  bass:   { name: 'Bass',   line: 'What holds it together', insts: ['deep', 'growl', 'upright', 'rubber'] },
+  tune:   { name: 'Tune',   line: 'What gets stuck in your head', insts: ['musicbox', 'marimba', 'flute', 'synth', 'lead', 'organ', 'piano', 'guitar', 'choir'] },
   voice:  { name: 'Voice',  line: 'The part only you can add', insts: ['me', 'word', 'high', 'low', 'crowd', 'bot'] },
   air:    { name: 'Air',    line: 'Where the song lives',  insts: ['rain', 'waves', 'crackle', 'night', 'birds'] },
+  extra:  { name: 'Extras', line: 'Cheers, animals, singing: just where you want them', insts: ['extras'] },
 };
-export const ORDER = ['beat', 'chords', 'bass', 'tune', 'voice', 'air'];
+export const ORDER = ['beat', 'chords', 'bass', 'tune', 'voice', 'air', 'extra'];
 
 export const INST = {
   band:     { name: 'Band kit' },
+  rock:     { name: 'Rock kit' },
   boombox:  { name: 'Boombox' },
   dusty:    { name: 'Dusty kit' },
   kitchen:  { name: 'Kitchen' },
@@ -27,15 +29,21 @@ export const INST = {
   piano:    { name: 'Piano',      sustain: false },
   softkeys: { name: 'Soft keys',  sustain: false },
   guitar:   { name: 'Guitar',     sustain: false },
+  // power = it plays a rock guitarist's chord: only the root and the fifth, all in one sound
+  crunch:   { name: 'Electric guitar', sustain: true, power: true },
+  chug:     { name: 'Muted guitar', sustain: true },
+  organ:    { name: 'Rock organ', sustain: true },
   strings:  { name: 'Strings',    sustain: true },
   choir:    { name: 'Choir',      sustain: true },
   deep:     { name: 'Deep bass',  sustain: true },
+  growl:    { name: 'Rock bass',  sustain: true },
   upright:  { name: 'Double bass', sustain: false },
   rubber:   { name: 'Rubber bass', sustain: true },
   musicbox: { name: 'Music box',  sustain: false, up: 12 },
   marimba:  { name: 'Marimba',    sustain: false },
   flute:    { name: 'Flute',      sustain: true, up: 12 },
   synth:    { name: 'Synth',      sustain: true },
+  lead:     { name: 'Lead guitar', sustain: true },
   me:       { name: 'My voice',    line: 'Sing or rap along with your song' },
   word:     { name: 'Sing a word', line: 'Record one word, then play it as a tune', sustain: true },
   high:     { name: 'High singer', sustain: true },
@@ -47,6 +55,7 @@ export const INST = {
   crackle:  { name: 'Old record' },
   night:    { name: 'Night' },
   birds:    { name: 'Birds' },
+  extras:   { name: 'Extras' },
 };
 
 // What singers can sing. They work through the list, starting again every bar.
@@ -177,6 +186,7 @@ export const STYLES = {
   bounce: { key: 'b', name: 'Bounce', word: 'off the beat' },
   skip:   { key: 's', name: 'Skip',   word: 'syncopated' },
   roll:   { key: 'r', name: 'Roll',   word: 'one at a time' },
+  chug:   { key: 'c', name: 'Chug',   word: 'driving' },
 };
 export const STYLE_OF = Object.fromEntries(Object.entries(STYLES).map(([id, s]) => [s.key, id]));
 
@@ -223,6 +233,9 @@ export function chordVoicing(moodId, key, i) {
     .map(pc => centre - 6 + mod(pc - (centre - 6), 12))
     .sort((a, b) => a - b);
 }
+
+// The same chord on an electric guitar: one low note, which the sound itself builds up into a power chord.
+export const powerRoot = (moodId, key, i) => 40 + mod(key + MOODS[moodId].chords[i].off - 40, 12);
 
 export function bassNote(moodId, key, chord, row) {
   const c = MOODS[moodId].chords[chord];

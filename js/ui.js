@@ -47,6 +47,21 @@ export function confirmSheet(title, line, yes, go) {
     el('button', { cls: 'pill danger', onclick: () => { closeSheet(); go(); } }, yes))]);
 }
 
+// ---------------------------------------------------------------- a little list that drops down from a button
+let dropped = null;
+export const menuOpen = () => !!dropped;
+export function closeMenu() { if (!dropped) return; const { box, btn, off } = dropped; dropped = null; off(); box.remove(); btn.setAttribute('aria-expanded', 'false'); }
+export function menu(btn, items) { // items: { head } or { body, go }
+  const again = dropped && dropped.btn === btn; closeMenu(); if (again) return;
+  const box = el('div', { cls: 'menu', role: 'menu', style: 'visibility:hidden' }, items.map(it => (it.head ? el('b', { cls: 'menu-head' }, it.head) : el('button', { role: 'menuitem', onclick: () => { closeMenu(); it.go(); } }, it.body))));
+  document.body.append(box); const r = btn.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, below = innerHeight - r.bottom - 14, above = r.top - 14, down = below >= h || below >= above, high = Math.min(h, down ? below : above);
+  box.style.cssText = `left:${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px;top:${down ? r.bottom + 6 : r.top - 6 - high}px;max-height:${high}px`;
+  const away = e => { if (!box.contains(e.target) && !btn.contains(e.target)) closeMenu(); }, key = e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); btn.focus(); } };
+  document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', key, true); addEventListener('resize', closeMenu);
+  dropped = { box, btn, off: () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key, true); removeEventListener('resize', closeMenu); } };
+  btn.setAttribute('aria-expanded', 'true'); const first = box.querySelector('button'); if (first) first.focus({ preventScroll: true });
+}
+
 // ---------------------------------------------------------------- toasts
 const queue = []; let showing = null;
 export function toast(content, ms = 2600) { queue.push([content, ms]); if (!showing) nextToast(); }

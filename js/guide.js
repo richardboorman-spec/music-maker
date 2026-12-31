@@ -54,13 +54,13 @@ export function bassNudge(song, block, part) {
 }
 
 // Tunes are made a bar at a time. at = the bar going round, or 4 for all of them together.
-// act = a button: { go } to another bar (or 4), or { from, to } to copy one.
+// act = a button to another bar (or 4). copy = a good moment to copy one.
 export function tuneNudge(song, block, part, at) {
   const p = pat(block, part), c = p.map(s => hits(s).length), all = c.reduce((a, b) => a + b, 0), gap = c.indexOf(0), go = i => ({ label: i > 3 ? 'Play all 4' : `Bar ${i + 1}`, go: i });
   if (all && block.inst === 'word' && !block.clip) return { say: 'There’s a tune! Now record a word to sing it with.', word: true };
   if (at < 4) {
-    const other = at === 3 && c[1] ? 1 : c.findIndex((x, i) => x && i !== at), next = at < 3 && !c[at + 1] ? at + 1 : gap >= 0 && gap !== at ? gap : 4;
-    if (!c[at] && other >= 0) return { say: at === 3 ? 'Bar 4. Copy one and change the ending?' : `Bar ${at + 1}. Carry on, or start from a copy.`, act: { label: `Copy bar ${other + 1}`, from: other, to: at } };
+    const other = c.findIndex((x, i) => x && i !== at), next = at < 3 && !c[at + 1] ? at + 1 : gap >= 0 && gap !== at ? gap : 4;
+    if (!c[at] && other >= 0) return { say: at === 3 ? 'Bar 4. Copy a bar and change the ending?' : `Bar ${at + 1}. Carry on, or start from a copy.`, copy: true };
     if (!c[at]) return { say: block.role === 'voice' ? 'Tap for a short note, slide along for a long one, and hear them sung.' : 'Just one bar to start. Tap for a short note, slide along for a long one.' };
     if (c[at] < 3 && next < 4) return { say: 'Nice. Tap for a short note, slide along for a long one.', act: go(next) };
     if (other >= 0 && p[other] === p[at]) return { say: `The same as bar ${other + 1}. Change a note or two, or keep it.`, act: go(next) };
@@ -86,7 +86,7 @@ export function takeNudge(song, block, part) {
 
 // What the song map suggests next. role = a row to start, block = one to finish, chorus/grow/name = other things to do.
 export function mapNudge(song) {
-  const roles = song.blocks.map(b => b.role), missing = ORDER.find(r => !roles.includes(r)), empty = song.blocks.find(blockEmpty);
+  const roles = song.blocks.map(b => b.role), missing = ORDER.find(r => !roles.includes(r)), empty = song.blocks.find(b => blockEmpty(b) && b.role !== 'extra');
   if (!song.blocks.length) return { say: 'This is your whole song. Start with a beat for the verse.', role: 'beat' };
   if (empty) return { say: `The ${INST[empty.inst].name.toLowerCase()} is still quiet. Tap it to carry on.`.replace('my voice', 'singing'), block: empty.id };
   if (missing === 'beat') return { say: 'It needs a heartbeat. Add a beat.', role: 'beat' };
@@ -96,9 +96,10 @@ export function mapNudge(song) {
   if (song.parts.length < 3) return { say: 'That’s one good bit. Stretch it into a whole song?', grow: true };
   if (!hasChorus(song)) return { say: 'Great verse! The chorus only copies it. Tap a chorus square and make it bigger.', chorus: true };
   if (missing === 'voice') return { say: 'Does it want a voice? Yours is the one nobody else has.', role: 'voice' };
-  if (missing === 'air') return { say: 'One last touch: where does your song live?', role: 'air' };
+  if (missing === 'air') return { say: 'Where does your song live? Tap the square where the rain should start.', role: 'air' };
   if (!song.named) return { say: 'That’s a whole song. It deserves a name.', name: true, done: true };
-  return { say: 'Your song. Tap a square to change it, or hold one for more.', done: true };
+  if (missing === 'extra') return { say: 'Want a surprise? Put a cheer, a cow or a crash just where you want it.', role: 'extra', done: true };
+  return { say: 'Your song. Tap a square to change it, or use “In and out” to choose who plays where.', done: true };
 }
 
 // ---------------------------------------------------------------- discoveries
@@ -114,6 +115,7 @@ export const DISCOVERIES = [
   ['prog',      'Chord progression', 'A path of chords. Thousands of songs share the same few paths.'],
   ['cadence',   'Tension and release', 'A chord that leans, and the Home that catches it.'],
   ['arp',       'Arpeggio',   'A chord played one note at a time. It’s Italian for “like a harp”.'],
+  ['power',     'Power chord', 'Only two different notes, played loud. It’s neither happy nor sad, just mighty.'],
   ['pocket',    'In the pocket', 'Bass and drum landing together. Bands spend years on this.'],
   ['octave',    'Octave',     'The same note, higher up. Sing “Some-where” over the rainbow: that’s one.'],
   ['motif',     'Motif',      'A little idea that comes back. It’s how a tune gets stuck in your head.'],
@@ -154,6 +156,7 @@ const TESTS = {
   overdub: s => s.blocks.filter(b => isTake(b) && !blockEmpty(b)).length > 1,
   form: s => s.parts.some(p => p.kind === 'verse') && s.parts.some(p => p.kind === 'chorus') && hasChorus(s),
   dynamics: s => { const c = s.parts.filter(p => p.kind === 'chorus').map(p => p.off.length), i = s.parts[0]; return s.blocks.length > 2 && c.length > 0 && i.kind === 'intro' && hasChorus(s) && i.off.length > Math.min(...c); },
+  power: s => s.blocks.some(b => b.inst === 'crunch' && !blockEmpty(b)),
 };
 const both = (s, role) => s.blocks.filter(b => b.role === role).flatMap(b => [b.a, b.b].filter(Boolean));
 const beats = (s) => both(s, 'beat');

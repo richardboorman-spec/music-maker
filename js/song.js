@@ -1,25 +1,29 @@
 // What a song is, how it's kept, and how it travels between devices.
 import { MOODS, ROLES, LANES, STYLES, STYLE_OF, SAYS, VOICES, TUNE_ROWS, BASS_ROWS } from './theory.js';
+import { EXTRAS } from './extras.js';
 
 /*
   song = {
     id, name, named, bpm, swing (0-60), mood (or null until a feeling is picked), key,
     prog:   { a: '0513', b: null },            four bars, one chord each ('.' = nothing chosen yet)
     blocks: [{ id, role, inst, vol, mute, ...options, a: pattern, b: pattern|null }],
-    parts:  [{ kind, off: [blockId], fill, own }],  the sections. Who rests in each is worked out
-                                               by arrange(), until someone chooses for themselves (own)
+    parts:  [{ kind, set: { blockId: true/false }, off: [blockId], fill }],
+            the sections. set = who has been put in or taken out by hand. off = who rests, worked
+            out by arrange() from that and from what usually sounds good
   }
   Every pattern has a verse version (a) and, once something is changed, a chorus version (b).
     beat  { boom, crack, tick, tss, pop } each a 16 character string, 'x' = hit
-    chords four letters, how each bar is played (l p b s r, '.' = this instrument rests)
+    chords four letters, how each bar is played (l p b s r c, '.' = this instrument rests)
     bass  16 characters: '.' nothing, a row 0-4 where a note starts, '-' while it's still being held
     tune  four strings of 16, the same way, with the row in base 36. A held note can carry on into the next bar
     voice the same as a tune, for a singer or a recorded word. For your own voice:
           { clip, was, key, slide, peaks, words }: which recording, the speed and key it was sung at,
           a nudge in milliseconds, its picture, and four lines of words. The sound itself is in clips.js.
+    extra { section: { beat: sound } }, for example { 0: { 12: 'cheer' } }. Counted from 0, sixteen beats to a
+          section. Extras belong to one section each: there is no verse or chorus version, and nothing is copied
 */
 export const EMPTY = '.'.repeat(16);
-export const MAX_BLOCKS = 8;
+export const MAX_BLOCKS = 10;
 export const MAX_PARTS = 16;
 export const PARTS = {
   intro:  { name: 'Intro',  uses: 'a' },
@@ -31,7 +35,7 @@ export const PARTS = {
 
 // Every new song has this shape, so there's a whole song to see from the very first tap.
 export const PLAN = ['intro', 'verse', 'chorus', 'verse', 'chorus', 'ending'];
-export const planParts = () => PLAN.map(kind => ({ kind, off: [], fill: kind === 'chorus', own: false }));
+export const planParts = () => PLAN.map(kind => ({ kind, set: {}, off: [], fill: kind === 'chorus' }));
 export const usesOf = p => PARTS[p.kind].uses;
 
 export const uid = () => Math.random().toString(36).slice(2, 8);
@@ -39,7 +43,7 @@ export const clone = o => JSON.parse(JSON.stringify(o));
 
 export function newSong() {
   return {
-    v: 3, id: uid() + uid(), name: '', named: false, bpm: 100, swing: 0, mood: null, key: 0,
+    v: 4, id: uid() + uid(), name: '', named: false, bpm: 100, swing: 0, mood: null, key: 0,
     prog: { a: '....', b: null }, blocks: [], parts: planParts(),
     made: Date.now(), updated: Date.now(),
   };
@@ -47,6 +51,9 @@ export function newSong() {
 
 export const isTake = b => b.role === 'voice' && b.inst === 'me';
 export const isTune = b => b.role === 'tune' || (b.role === 'voice' && b.inst !== 'me');
+// Rain, cheers and singing clips only ever play where they've been put.
+export const isPlaced = b => b.role === 'air' || b.role === 'extra';
+export const extrasIn = (b, i) => b.a[i] || {};
 export const SLICES = 128; // how finely a recording's picture is drawn
 const noTake = words => ({ clip: null, was: 100, key: null, slide: 0, peaks: '', words: words || ['', '', '', ''] });
 
@@ -56,9 +63,10 @@ export function blankPattern(role, inst) {
   if (role === 'chords') return '....';
   if (role === 'bass') return EMPTY;
   if (role === 'tune' || role === 'voice') return [EMPTY, EMPTY, EMPTY, EMPTY];
+  if (role === 'extra') return {};
   return null;
 }
-const VOL = { beat: 80, chords: 62, bass: 74, tune: 72, voice: 80, air: 45 };
+const VOL = { beat: 80, chords: 62, bass: 74, tune: 72, voice: 80, air: 45, extra: 78 };
 export function newBlock(role, inst) {
   inst = inst || ROLES[role].insts[0];
   const b = { id: uid(), role, inst, vol: VOL[role], mute: false, a: blankPattern(role, inst), b: null };
@@ -114,8 +122,14 @@ export function setBar(p, bar, s) {
 }
 export const blockEmpty = b => {
   if (b.role === 'air') return false;
+  if (b.role === 'extra') return !Object.keys(b.a).length;
   if (isTake(b)) return [b.a, b.b].every(p => !p || !p.clip);
   return [b.a, b.b].every(p => !p || (typeof p === 'string' ? [p] : Object.values(p)).every(s => /^\.*$/.test(s)));
+};
+// Is there anything for it to play in the verse (a), or the chorus (b)?
+export const restsIn = (song, b, part) => {
+  if (isPlaced(b)) return false; if (isTake(b)) return !pat(b, part).clip;
+  return b.role === 'chords' ? [0, 1, 2, 3].every(i => !chordIn(song, b, part, i)) : [].concat(b.role === 'beat' ? Object.values(pat(b, part)) : pat(b, part)).every(s => !hits(s).length);
 };
 export const wordsIn = p => p.words.filter(w => w).length;
 export const songEmpty = s => s.blocks.every(b => blockEmpty(b) && !(isTake(b) && [b.a, b.b].some(p => p && wordsIn(p))));
@@ -129,19 +143,39 @@ export function editable(block, part) {
 }
 
 /* Who plays in each section. Songs grow: a small intro, a verse with room in it, everyone in the
-   chorus, and a gentle ending. Worked out again whenever the band changes, but never for a
-   section someone has chosen for themselves. */
-const STARTS = ['chords', 'air'], ENDS = ['chords', 'tune', 'air'], LAST_RESORT = ['chords', 'tune', 'voice', 'bass', 'beat', 'air'];
+   chorus, and a gentle ending. Worked out again whenever the band changes, but anything put in or
+   taken out by hand stays that way. */
+const STARTS = ['chords'], ENDS = ['chords', 'tune'], LAST_RESORT = ['chords', 'tune', 'voice', 'bass', 'beat'];
 export function arrange(song) {
-  const ready = song.blocks.filter(b => !b.mute && !blockEmpty(b)), nth = b => song.blocks.filter(x => x.role === b.role).indexOf(b);
-  for (const p of song.parts) {
-    if (p.own) continue; let on = () => true;
+  const ready = song.blocks.filter(b => !b.mute && !blockEmpty(b) && !isPlaced(b)), nth = b => song.blocks.filter(x => x.role === b.role).indexOf(b);
+  song.parts.forEach((p, i) => {
+    let on = () => true;
     if (p.kind === 'intro') on = b => STARTS.includes(b.role); if (p.kind === 'ending') on = b => ENDS.includes(b.role);
     if (p.kind === 'break') on = b => !['beat', 'bass'].includes(b.role);
     if (p.kind === 'verse') on = b => !['tune', 'voice', 'chords'].includes(b.role) || nth(b) === 0; // extra ones wait for the chorus
-    // Rain on its own isn't an intro: there has to be some music, whatever there is so far.
-    if (ready.length && !ready.some(b => b.role !== 'air' && on(b))) { const r = LAST_RESORT.find(x => ready.some(b => b.role === x)), was = on; on = b => was(b) || b.role === r; }
-    p.off = song.blocks.filter(b => !on(b)).map(b => b.id);
+    // There has to be some music, whatever there is so far.
+    if (ready.length && !ready.some(on)) { const r = LAST_RESORT.find(x => ready.some(b => b.role === x)), was = on; on = b => was(b) || b.role === r; }
+    const plays = b => (b.id in p.set ? p.set[b.id] : b.role === 'extra' ? !!b.a[i] : b.role !== 'air' && on(b));
+    p.off = song.blocks.filter(b => !plays(b)).map(b => b.id);
+  });
+}
+// Put one instrument into a section, or take it out. Everyone else there stays exactly as they are.
+export function putIn(song, i, b, on) {
+  const p = song.parts[i]; for (const x of song.blocks) if (!(x.id in p.set) && !isPlaced(x) && !blockEmpty(x)) p.set[x.id] = !p.off.includes(x.id);
+  if (b.role === 'extra' && on) delete p.set[b.id]; else p.set[b.id] = on;
+}
+export const plays = (song, i, b) => !song.parts[i].off.includes(b.id);
+// Let the app choose the players again. Rain and extras stay where they were put.
+export function letGo(song, i) { const p = song.parts[i]; for (const id of Object.keys(p.set)) if (!song.blocks.some(b => b.id === id && isPlaced(b))) delete p.set[id]; }
+export const chosen = (song, i) => song.blocks.some(b => !isPlaced(b) && b.id in song.parts[i].set);
+export function remove(song, id) { song.blocks = song.blocks.filter(b => b.id !== id); song.parts.forEach(p => { delete p.set[id]; }); }
+// Songs from the first version could be a single section. Give one a whole song's shape.
+export function stretch(song) {
+  const was = song.parts, home = new Map(); song.parts = planParts();
+  was.forEach((p, i) => { const k = song.parts.findIndex((q, j) => q.kind === p.kind && ![...home.values()].includes(j)); if (k >= 0) home.set(i, k); });
+  for (const b of song.blocks) {
+    if (b.role === 'air') song.parts.forEach(q => { q.set[b.id] = (was.find(p => p.kind === q.kind) || was[0]).set[b.id] === true; });
+    if (b.role === 'extra') b.a = Object.fromEntries(Object.entries(b.a).filter(([i]) => home.has(+i)).map(([i, v]) => [home.get(+i), v]));
   }
 }
 
@@ -163,10 +197,16 @@ function cleanPattern(role, p, inst) {
     const s = p && p[l.id];
     return [l.id, typeof s === 'string' && s.length === 16 ? s.replace(/[^x]/g, '.') : EMPTY];
   }));
-  if (role === 'chords') return typeof p === 'string' && /^[lpbsr.]{4}$/.test(p) ? p : '....';
+  if (role === 'chords') return typeof p === 'string' && /^[lpbsrc.]{4}$/.test(p) ? p : '....';
+  if (role === 'extra') return cleanExtras(p);
   if (role === 'bass') return mend(row16(p, BASS_ROWS));
   if (role === 'tune' || role === 'voice') return inBars(mend([0, 1, 2, 3].map(i => row16(Array.isArray(p) ? p[i] : null, TUNE_ROWS)).join('')));
   return null;
+}
+function cleanExtras(p) {
+  const out = {}; if (!p || typeof p !== 'object') return out;
+  for (let i = 0; i < MAX_PARTS; i++) { const q = p[i], got = {}; if (q && typeof q === 'object') for (let k = 0; k < 16; k++) if (pick(q[k], EXTRAS, null)) got[k] = q[k]; if (Object.keys(got).length) out[i] = got; }
+  return out;
 }
 const cleanProg = (p, first) => (typeof p === 'string' && /^[0-5.]{4}$/.test(p) ? p : first);
 // Songs from the first version: an empty bar meant "same chord again", and one way of playing did for every bar.
@@ -176,7 +216,7 @@ const heldOn = p => p && (Array.isArray(p) ? inBars(ringOn(whole(p))) : ringOn(p
 
 export function tidy(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const s = newSong(), seen = new Set(), dots = raw.v !== 3, old = dots && raw.v !== 2;
+  const s = newSong(), seen = new Set(), own = raw.v === 4, dots = !own && raw.v !== 3, old = dots && raw.v !== 2;
   if (typeof raw.id === 'string' && /^[a-z0-9]{4,24}$/.test(raw.id)) s.id = raw.id;
   s.name = typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
   s.named = !!raw.named && !!s.name;
@@ -200,12 +240,18 @@ export function tidy(raw) {
     if (old && role === 'chords') { n.a = STYLES[pick(b.style, STYLES, 'long')].key.repeat(4); n.b = null; }
     return n;
   }).filter(Boolean);
-  if (!s.mood && s.blocks.some(b => b.role !== 'beat' && b.role !== 'air' && !isTake(b))) { s.mood = 'sunny'; }
-  const ids = new Set(s.blocks.map(b => b.id));
+  { let one = false; s.blocks = s.blocks.filter(b => b.role !== 'extra' || (!one && (one = true))); } // they all share a row
+  if (!s.mood && s.blocks.some(b => b.role !== 'beat' && !isPlaced(b) && !isTake(b))) { s.mood = 'sunny'; }
   const parts = (Array.isArray(raw.parts) ? raw.parts : []).slice(0, MAX_PARTS)
     .filter(p => p && pick(p.kind, PARTS, null))
-    .map(p => ({ kind: p.kind, off: (Array.isArray(p.off) ? p.off : []).filter(i => ids.has(i)), fill: !!p.fill, own: old || !!p.own }));
+    .map(p => {
+      const set = {}, off = Array.isArray(p.off) ? p.off : [], was = p.set && typeof p.set === 'object' ? p.set : {};
+      // Before the fourth version a whole section was either chosen by hand (own) or not, and rain went everywhere it liked.
+      for (const b of s.blocks) { if (own) { if (typeof was[b.id] === 'boolean') set[b.id] = was[b.id]; } else if (old || p.own || b.role === 'air') set[b.id] = !off.includes(b.id); }
+      return { kind: p.kind, set, off: [], fill: !!p.fill };
+    });
   if (parts.length) s.parts = parts;
+  for (const b of s.blocks) if (b.role === 'extra') for (const i of Object.keys(b.a)) if (+i >= s.parts.length) delete b.a[i];
   arrange(s);
   s.made = clampN(raw.made, 0, 4e12, Date.now()); s.updated = clampN(raw.updated, 0, 4e12, Date.now());
   return s;

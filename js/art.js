@@ -28,7 +28,7 @@ const TILE = {
       + `<g class="hand"><line x1="50" y1="50" x2="50" y2="5" stroke="var(--ink)" stroke-width="1.4"/></g>`;
   },
   chords(song, b, part) {
-    const ink = ['bass', 'tune', 'air', 'beat', 'ink', 'bass'];
+    const ink = ['bass', 'tune', 'air', 'beat', 'ink', 'pull'];
     return [0, 1, 2, 3].map(i => {
       const c = song.mood && chordIn(song, b, part, i); if (!c) return '';
       const h = 26 + c.chord * 13, x = 6 + i * 22.4, y = 100 - h;

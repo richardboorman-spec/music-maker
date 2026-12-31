@@ -1,6 +1,6 @@
 // Turns a song into sound. The Rig is the mixing desk (used live and for saving a
 // sound file); the Engine keeps time.
-import { LANES, INST, SAYS, chordVoicing, powerRoot, bassNote, tuneNote } from './theory.js';
+import { LANES, INST, MOODS, STYLES, SAYS, chordVoicing, chordWide, chordThird, powerRoot, bassNote, tuneNote } from './theory.js';
 import { impulse } from './synth.js';
 import { render } from './render.js';
 import { HEAD, TAIL, CLICK, LEAD, resample } from './voice.js';
@@ -27,9 +27,19 @@ function noteKey(b, m, nth = 0) {
   return `s:${who}:${say[nth % say.length]}:${m + (INST[who].up || 0)}`;
 }
 // What a chord player has to press: the whole chord, or one low note if the sound does the rest.
-const chordNotes = (song, b, chord) => (INST[b.inst].power ? [powerRoot(song.mood, song.key, chord)] : chordVoicing(song.mood, song.key, chord));
-// One note at a time, going up. A power chord has no middle, so its notes come from the lead guitar.
-const rolled = (song, b, chord) => { const [n, ...rest] = chordNotes(song, b, chord); return INST[b.inst].power ? [n + 12, n + 19, n + 24, n + 31] : [n, ...rest, n + 12]; };
+const chordNotes = (song, b, chord) => { const wide = b.shape === 'wide'; return INST[b.inst].power ? [powerRoot(song.mood, song.key, chord, wide)] : (wide ? chordWide : chordVoicing)(song.mood, song.key, chord); };
+// One note at a time, going up. A power chord has no middle, so its notes come from the lead guitar, which can put the middle back.
+const rolled = (song, b, chord) => {
+  const [n, ...rest] = chordNotes(song, b, chord); if (!INST[b.inst].power) return [n, ...rest, n + 12];
+  const low = powerRoot(song.mood, song.key, chord) + 12; return b.shape === 'wide' ? [low, low + chordThird(song.mood, chord), low + 7, low + 12] : [low, low + 7, low + 12, low + 19];
+};
+// Every sound a chord player needs for one chord, played in any of these ways.
+function chordKeys(song, b, chord, how) {
+  const v = chordNotes(song, b, chord), power = INST[b.inst].power;
+  return [...v.map(m => noteKey(b, m)), ...(how.includes('r') ? rolled(song, b, chord).map(m => noteKey(power ? { ...b, inst: 'lead' } : b, m)) : []), ...(power && how.includes('c') ? [noteKey({ ...b, inst: 'chug' }, v[0])] : [])];
+}
+// When each way of playing next makes a sound, counted in steps. (What it plays is in comp.)
+const STRIKES = { long: [0], pulse: [0, 4, 8, 12], bounce: [2, 6, 10, 14], skip: [0, 3, 6, 11, 14], roll: [0, 2, 4, 6, 8, 10, 12, 14], chug: [0, 2, 4, 6, 8, 10, 12, 14] };
 // What to play for an extra: a sound just as it is, or one or more singers fitted to this song's speed and scale.
 export const extraKeys = (song, id) => (LINES[id] || CROWDS[id] ? (CROWDS[id] || [id]).map(x => `p:${x}:${song.bpm}:${song.key}:${song.mood || 'sunny'}`) : [`c:${id}`]);
 // A recording follows the song: its speed always, and its key and chords if the effect listens to them.
@@ -90,6 +100,8 @@ class Rig {
     return c;
   }
   drop(id) { const c = this.chains.get(id); if (c) { c.in.disconnect(); this.chains.delete(id); } }
+  // Let go of everything a player is holding. Whatever it plays next starts clean.
+  cut(id, time) { const c = this.chains.get(id); if (!c) return; this.chains.delete(id); c.in.gain.cancelScheduledValues(time); c.in.gain.setTargetAtTime(0, time, 0.018); setTimeout(() => c.in.disconnect(), 2500); }
 
   // One sound, at one moment.
   voice(key, dest, time, { vel = 1, dur = 0, rel = 0.08, rate = 1, loop = false, skip = 0 } = {}) {
@@ -134,8 +146,8 @@ class Rig {
 
   /* Everything that happens on one sixteenth. Returns what sounded, so the pictures can dance. */
   step(song, at, time, sps) {
-    const { part, bar, i, rollIn, crash, skip, active, where, then = (bar + 1) % 4 } = at, out = [];
-    const chord = song.mood ? chordsOf(song, part)[bar] : 0, beat = i % 4;
+    const { part, bar, i, rollIn, crash, skip, active, where, then = (bar + 1) % 4, trial } = at, out = [];
+    const chord = trial ? trial.chord : song.mood ? chordsOf(song, part)[bar] : 0, beat = i % 4;
     for (const b of active) {
       if (b.role === 'beat') {
         const p = pat(b, part);
@@ -146,7 +158,7 @@ class Rig {
           this.drum(b, song, id, time, wobble(v, 0.12)); out.push([b.id, id]);
         }
       } else if (b.role === 'chords') {
-        const c = chordIn(song, b, part, bar); if (c && this.comp(b, song, c.chord, c.how, i, time, sps)) out.push([b.id, bar]);
+        const c = trial ? trial.id === b.id && trial : chordIn(song, b, part, bar); if (c && this.comp(b, song, c.chord, c.how, i, time, sps)) out.push([b.id, trial ? trial.bar : bar]);
       } else if (b.role === 'bass') {
         const p = pat(b, part), c = p[i]; if (!isNote(c)) continue;
         const d = length(p, i) * (b.touch === 'bouncy' ? 0.55 : 0.96) * sps;
@@ -169,9 +181,11 @@ class Rig {
   }
 
   // How the chords are played: held, on the beat, off the beat, skipping, one at a time, or driving along.
-  comp(b, song, chord, how, i, time, sps) {
+  // hold = strike it once, whatever the rhythm says, and hold it for this many steps.
+  comp(b, song, chord, how, i, time, sps, hold = 0) {
     const v = chordNotes(song, b, chord), power = INST[b.inst].power, loud = power ? 0.95 : 0.62, strum = b.inst === 'guitar' ? 0.02 : INST[b.inst].sustain ? 0 : 0.006;
     const all = (dur, vel, up) => { (up ? [...v].reverse() : v).forEach((m, k) => this.note(b, song, m, time + k * strum, dur * sps, wobble(vel, 0.1) * loud)); return true; };
+    if (hold) return all(hold, 1);
     if (how === 'long') return i === 0 && all(15.6, 1);
     if (how === 'pulse') return i % 4 === 0 && all(INST[b.inst].sustain ? 3.2 : 3.6, i === 0 ? 1 : 0.8);
     if (how === 'bounce') return i % 4 === 2 && all(1.1, 0.92, true);
@@ -254,11 +268,7 @@ export function keysFor(song) {
     else if (isTake(b)) for (const part of ['a', 'b']) { const t = takeKey(song, b, part); if (t) k.add(t); }
     else if (song.mood) {
       const chords = new Set([...chordsOf(song, 'a'), ...chordsOf(song, 'b'), 0]);
-      if (b.role === 'chords') chords.forEach(c => {
-        const v = chordNotes(song, b, c), power = INST[b.inst].power, how = b.a + b.b; v.forEach(m => k.add(noteKey(b, m)));
-        if (how.includes('r')) rolled(song, b, c).forEach(m => k.add(noteKey(power ? { ...b, inst: 'lead' } : b, m)));
-        if (power && how.includes('c')) k.add(noteKey({ ...b, inst: 'chug' }, v[0]));
-      });
+      if (b.role === 'chords') chords.forEach(c => chordKeys(song, b, c, `${b.a}${b.b || ''}`).forEach(x => k.add(x)));
       if (b.role === 'bass') chords.forEach(c => [0, 1, 2, 3, 4].forEach(r => k.add(noteKey(b, bassNote(song.mood, song.key, c, r)))));
       if (isTune(b)) {
         const note = (r, nth) => k.add(noteKey(b, tuneNote(song.mood, song.key, b.scale, r), nth));
@@ -342,7 +352,7 @@ class Bank {
 
 // ---------------------------------------------------------------- keeping time
 export class Engine {
-  constructor(getSong) { this.getSong = getSong; this.bank = new Bank(); this.playing = false; this.events = []; this.last = null; this.airs = new Map(); this.onend = () => {}; this.said = 0; this.ears = { on: null, off: new Set() }; this.where = 0; this.jump = null; this.only = null; this.tick = 0; }
+  constructor(getSong) { this.getSong = getSong; this.bank = new Bank(); this.playing = false; this.events = []; this.last = null; this.airs = new Map(); this.onend = () => {}; this.said = 0; this.ears = { on: null, off: new Set() }; this.where = 0; this.jump = null; this.only = null; this.tick = 0; this.trial = null; }
 
   // Phones only allow sound after a touch, so this is called from one.
   wake() {
@@ -365,7 +375,7 @@ export class Engine {
      sing over, then stop. onzero(time, seconds per step) says exactly when the first beat lands. */
   play(mode, part = 'a', from = 0, take = null) {
     this.wake(); this.quiet(); this.take = take;
-    this.mode = mode; this.part = part; this.n = from * LOOP; this.playing = true; this.events = []; this.last = null; this.stopping = false; this.jump = null;
+    this.mode = mode; this.part = part; this.n = from * LOOP; this.playing = true; this.events = []; this.last = null; this.stopping = false; this.jump = null; this.trial = this.asked = null;
     // The very first sounds may still be being made: wait a moment for them, but never for long.
     const token = this.token = {};
     Promise.race([this.prepare(), new Promise(r => setTimeout(r, 700))]).then(() => {
@@ -380,6 +390,21 @@ export class Engine {
   // Go to a bar of the loop, in time: the beat carries on and the new bar starts where the next one would have.
   // Setting `only` to [first, last] goes round just those bars, in the same way.
   hop(bar) { if (this.playing && this.mode === 'loop' && !this.take) this.jump = bar; }
+  /* Hear a chord as soon as it's picked. It takes over straight away from whatever chord was being held, and
+     lasts for the rest of this bar. Then its own box comes round. Without a bar, it's the one playing now. */
+  hear(b, bar) {
+    if (!this.playing || this.mode !== 'loop' || this.take) return; if (bar !== undefined) this.hop(bar);
+    const song = this.getSong(), at = bar === undefined ? Math.floor(this.n / BAR) % 4 : bar, c = chordIn(song, b, this.part, at), turn = this.asked = {}; if (!c) return;
+    this.bank.want(chordKeys(song, b, c.chord, STYLES[c.how].key)).then(() => {
+      if (this.asked !== turn || !this.playing || !(this.last || this.events.length)) return; // it's only just starting: that's soon enough
+      const from = this.n % BAR, sps = 15 / song.bpm, now = this.ctx.currentTime + 0.01, wait = this.next + ((STRIKES[c.how].find(i => i >= from) ?? BAR) - from) * sps - now; if (!from) return; // the new bar is about to begin
+      const soon = wait < 0.3; for (const x of song.blocks) if (x.role === 'chords' || x.role === 'bass') this.rig.cut(x.id, soon || x.role === 'bass' ? this.next : now);
+      if (!soon) this.rig.comp(b, song, c.chord, c.how, 0, now, sps, wait / sps * 0.96); // its rhythm won't get there for a while, so strike it now
+      this.trial = { id: b.id, ...c, bar: at, until: this.tick + BAR - from };
+    });
+  }
+  // Get every chord this player could be asked for ready in the background, so that each tap is heard at once.
+  ready(b) { const s = this.getSong(); if (this.ctx && s && s.mood) this.bank.want(MOODS[s.mood].chords.flatMap((c, i) => chordKeys(s, b, i, `${b.a}${b.b || ''}`))); }
   stop() { this.playing = false; this.token = null; this.take = null; this.quiet(); }
   click(t, loud) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = CLICK; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + 0.002); g.gain.setTargetAtTime(0, t + 0.006, 0.012); o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.12); }
   quiet() {
@@ -413,6 +438,7 @@ export class Engine {
       if (this.take) at.active = at.active.filter(b => b.id !== this.take.without);
       const t = this.next + swung(n, song.swing) * sps;
       if (this.skip && this.skip.tick === this.tick) at.skip = this.skip;
+      if (this.trial) { if (this.tick < this.trial.until) at.trial = this.trial; else this.trial = null; }
       if (at.landing) { if (at.i === 0) this.rig.land(song, at.active, t, sps); }
       this.tendAir(song, at.landing ? [] : at.active, t); this.rig.sing(song, at.landing ? [] : at.active, at.landing ? null : at, this.next, sps);
       const sounded = at.landing ? (at.i === 0 ? at.active.map(b => [b.id, 0]) : []) : this.rig.step(song, at, t, sps);

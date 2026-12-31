@@ -59,6 +59,12 @@ Headphones give the cleanest recording. Without them, choose Speaker, and the ap
 
 A shared link carries the words and notes but not your voice, so whoever opens it can sing it themselves. Recordings no song uses are cleared the next time the app opens, once they're more than a day old.
 
+## The music guide
+
+Beside My songs on the first page is **Music guide**, for grown-ups who want to know a bit more about music while they use the app. It has thirteen short chapters: how the app works, beats, speed and swing, scales, moods, chords, chord journeys, bass, tunes, voices and words, instruments, the shape of a song, and a phrase book that matches the app's words to the ones musicians use.
+
+The pictures are the app's own. Any picture with a play button is a real little song, played by the app's own band for a few bars, so it works without internet and always sounds like the app does. Listening to one never changes a saved song. Names of chords, feelings, players and drums come from `js/theory.js`, so the guide keeps up if they change.
+
 ## What's in the folder
 
 There is nothing to build: these files are the app.
@@ -74,6 +80,7 @@ There is nothing to build: these files are the app.
 | `js/engine.js` | Timing, mixing and saving sound files |
 | `js/song.js` | What a song is, saving, and share links |
 | `js/guide.js` | The suggestions and the 26 discoveries |
+| `js/learn.js` | The music guide: its words, pictures and examples |
 | `js/ideas.js` | The Idea button |
 | `js/extras.js` | The list of extras. Their sounds are in `sounds`, and `sounds/CREDITS.md` says where each one came from |
 | `js/art.js` | Tiles, covers and icons |

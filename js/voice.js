@@ -281,7 +281,7 @@ const known = new Map();
 function lookAt(id, clip) {
   if (!known.has(id)) {
     const pcm = new Float32Array(clip.length); for (let i = 0; i < pcm.length; i++) pcm[i] = clip[i] / 32768;
-    known.set(id, analyse(clean(pcm, VOICE_RATE), VOICE_RATE)); if (known.size > 4) known.delete(known.keys().next().value);
+    known.set(id, analyse(clean(pcm, VOICE_RATE), VOICE_RATE)); if (known.size > 8) known.delete(known.keys().next().value);
   }
   return known.get(id);
 }

@@ -1,6 +1,6 @@
 // All the pictures. Every tile is drawn from the music inside it, so no two songs look the same.
 import { LANES } from './theory.js';
-import { pat, chordIn, hits, isTake, lasts, whole, extrasIn } from './song.js';
+import { pat, takeAt, allTakes, chordIn, hits, isTake, lasts, whole, extrasIn } from './song.js';
 
 const TAU = Math.PI * 2;
 const at = (step, r, c = 50) => [c + r * Math.sin(step / 16 * TAU), c - r * Math.cos(step / 16 * TAU)];
@@ -47,9 +47,9 @@ const TILE = {
     const line = pts.length > 1 ? `<path d="M${pts.map(q => `${f(q[1])} ${f(q[2])}H${f(q[1] + Math.max(0, q[3]))}`).join('L')}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>` : '';
     return line + pts.map(([s, x, y, w]) => `<path data-h="${s}" d="M${f(x)} ${f(y)}h${f(Math.max(0.1, w))}" fill="none" stroke="var(--paper)" stroke-width="8.4" stroke-linecap="round"/>`).join('');
   },
-  voice(song, b, part) {
+  voice(song, b, part, i) {
     if (isTake(b)) { // the shape of what you sang
-      const p = pat(b, part), v = [...Array(32).keys()].map(k => Math.max(...[0, 1, 2, 3].map(j => parseInt(p.peaks[k * 4 + j], 36) || 0)) / 35);
+      const p = i !== undefined ? takeAt(song, b, i, part) : [pat(b, part), ...allTakes(b)].find(q => q.clip) || b.a, v = [...Array(32).keys()].map(k => Math.max(...[0, 1, 2, 3].map(j => parseInt(p.peaks[k * 4 + j], 36) || 0)) / 35);
       return `<circle cx="50" cy="50" r="44" fill="var(--ink)" opacity=".12"/>` + v.map((q, k) => { const h = p.clip ? 3 + q * 66 : 3; return `<g data-h="${k}"><rect x="${f(4 + k * 2.92)}" y="${f(50 - h / 2)}" width="1.9" height="${f(h)}" rx=".95" fill="var(--${k % 8 ? 'paper' : 'ink'})"/></g>`; }).join('');
     }
     const p = whole(pat(b, part));

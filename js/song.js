@@ -20,6 +20,9 @@ import { EXTRAS } from './extras.js';
     voice the same as a tune, for a singer or a recorded word. For your own voice:
           { clip, was, key, slide, peaks, words }: which recording, the speed and key it was sung at,
           a nudge in milliseconds, its picture, and four lines of words. The sound itself is in clips.js.
+          fx is there too once a voice (robot, giant...) has been chosen for it. Without one, the block's own fx counts.
+          A section can also have singing of its own: takes: { section: recording }, counted from 0. The first verse and
+          the first chorus are always a and b, and any section without its own sings those
     extra { section: { beat: sound } }, for example { 0: { 12: 'cheer' } }. Counted from 0, sixteen beats to a
           section. Extras belong to one section each: there is no verse or chorus version, and nothing is copied
 */
@@ -56,7 +59,7 @@ export const isTune = b => b.role === 'tune' || (b.role === 'voice' && b.inst !=
 export const isPlaced = b => b.role === 'air' || b.role === 'extra';
 export const extrasIn = (b, i) => b.a[i] || {};
 export const SLICES = 128; // how finely a recording's picture is drawn
-const noTake = words => ({ clip: null, was: 100, key: null, slide: 0, peaks: '', words: words || ['', '', '', ''] });
+const noTake = (words, fx) => ({ clip: null, was: 100, key: null, slide: 0, peaks: '', words: words || ['', '', '', ''], ...(fx ? { fx } : {}) });
 
 export function blankPattern(role, inst) {
   if (role === 'voice' && inst === 'me') return noTake();
@@ -72,13 +75,29 @@ export function newBlock(role, inst) {
   inst = inst || ROLES[role].insts[0];
   const b = { id: uid(), role, inst, vol: VOL[role], mute: false, a: blankPattern(role, inst), b: null };
   if (isTune(b)) { b.scale = 5; b.touch = 'smooth'; }
-  if (role === 'voice') { b.fx = 'plain'; if (inst !== 'me') { b.say = 'la'; b.clip = null; } }
+  if (role === 'voice') { b.fx = 'plain'; if (inst === 'me') b.takes = {}; else { b.say = 'la'; b.clip = null; } }
   if (role === 'bass') b.touch = 'smooth';
   if (role === 'chords') b.shape = 'wide';
   return b;
 }
 
 export const pat = (block, part) => (part === 'b' && block.b) || block.a;
+
+// ---------------------------------------------------------------- your own voice, section by section
+// i = which section, part = its music (a or b). The first verse is where 'a' is made, and the first chorus is where 'b' is.
+export const homeOf = (song, part) => { const at = f => song.parts.findIndex(f), i = at(p => p.kind === (part === 'b' ? 'chorus' : 'verse')); return i < 0 ? at(p => usesOf(p) === part) : i; };
+const isHome = (song, i, part) => !song.parts[i] || i === homeOf(song, part);
+export const allTakes = b => [b.a, b.b, ...Object.values(b.takes || {})].filter(Boolean);
+// What was made just for this section, if anything was.
+export const ownTake = (song, b, i, part) => (isHome(song, i, part) ? b[part] : b.takes[i]) || null;
+// What's sung here: its own, or else the verse's or chorus's again. Nothing at all if nobody was asked to sing here.
+const SILENT = Object.freeze(noTake());
+export const takeAt = (song, b, i, part) => ownTake(song, b, i, part) || (isHome(song, i, part) || plays(song, i, b) ? pat(b, part) : SILENT);
+export function putTake(song, b, i, part, t) { if (isHome(song, i, part)) b[part] = t; else b.takes[i] = t; }
+export const fxOf = (b, t) => t.fx || b.fx;
+// "Verse 2", or just "Intro" if there's only one.
+export const nameOf = (song, i, part) => { const p = song.parts[i]; if (!p) return PARTS[part === 'b' ? 'chorus' : 'verse'].name; const same = song.parts.filter(q => q.kind === p.kind); return PARTS[p.kind].name + (same.length > 1 ? ` ${same.indexOf(p) + 1}` : ''); };
+export const saysOf = (song, i, part) => { const n = nameOf(song, i, part).toLowerCase(); return /\d$/.test(n) ? n : `the ${n}`; };
 export const progOf = (song, part) => (part === 'b' && song.prog.b) || song.prog.a;
 // What the bass and tunes should follow. '0..5' -> [0,0,0,5]: where nothing's chosen, the last one still counts.
 export function chordsOf(song, part) {
@@ -125,17 +144,17 @@ export function setBar(p, bar, s) {
 export const blockEmpty = b => {
   if (b.role === 'air') return false;
   if (b.role === 'extra') return !Object.keys(b.a).length;
-  if (isTake(b)) return [b.a, b.b].every(p => !p || !p.clip);
+  if (isTake(b)) return !allTakes(b).some(p => p.clip);
   return [b.a, b.b].every(p => !p || (typeof p === 'string' ? [p] : Object.values(p)).every(s => /^\.*$/.test(s)));
 };
-// Is there anything for it to play in the verse (a), or the chorus (b)?
-export const restsIn = (song, b, part) => {
-  if (isPlaced(b)) return false; if (isTake(b)) return !pat(b, part).clip;
+// Is there anything for it to play in the verse (a), or the chorus (b)? For your own voice, i = which section.
+export const restsIn = (song, b, part, i) => {
+  if (isPlaced(b)) return false; if (isTake(b)) return !(ownTake(song, b, i, part) || pat(b, part)).clip;
   return b.role === 'chords' ? [0, 1, 2, 3].every(i => !chordIn(song, b, part, i)) : [].concat(b.role === 'beat' ? Object.values(pat(b, part)) : pat(b, part)).every(s => !hits(s).length);
 };
 export const wordsIn = p => p.words.filter(w => w).length;
-export const songEmpty = s => s.blocks.every(b => blockEmpty(b) && !(isTake(b) && [b.a, b.b].some(p => p && wordsIn(p))));
-export const hasChorus = s => !!s.prog.b || s.blocks.some(b => b.b);
+export const songEmpty = s => s.blocks.every(b => blockEmpty(b) && !(isTake(b) && allTakes(b).some(wordsIn)));
+export const hasChorus = s => !!s.prog.b || s.blocks.some(b => b.b || (isTake(b) && Object.keys(b.takes).some(i => s.parts[i].kind === 'chorus')));
 
 // Writes to the chorus make their own copy of the verse first, so the verse is never touched.
 export function editable(block, part) {
@@ -149,14 +168,14 @@ export function editable(block, part) {
    taken out by hand stays that way. */
 const STARTS = ['chords'], ENDS = ['chords', 'tune'], LAST_RESORT = ['chords', 'tune', 'voice', 'bass', 'beat'];
 export function arrange(song) {
-  const ready = song.blocks.filter(b => !b.mute && !blockEmpty(b) && !isPlaced(b));
+  const ready = song.blocks.filter(b => !b.mute && !blockEmpty(b) && !isPlaced(b) && !(isTake(b) && !b.a.clip && !(b.b && b.b.clip))); // singing made for one section can't fill in for the others
   song.parts.forEach((p, i) => {
     let on = () => true;
     if (p.kind === 'intro') on = b => STARTS.includes(b.role); if (p.kind === 'ending') on = b => ENDS.includes(b.role);
     if (p.kind === 'break') on = b => !['beat', 'bass'].includes(b.role);
     // There has to be some music, whatever there is so far.
     if (ready.length && !ready.some(on)) { const r = LAST_RESORT.find(x => ready.some(b => b.role === x)), was = on; on = b => was(b) || b.role === r; }
-    const plays = b => (b.id in p.set ? p.set[b.id] : b.role === 'extra' ? !!b.a[i] : b.role !== 'air' && on(b));
+    const plays = b => (b.id in p.set ? p.set[b.id] : b.role === 'extra' ? !!b.a[i] : b.role !== 'air' && (on(b) || (isTake(b) && !!b.takes[i] && !!b.takes[i].clip)));
     p.off = song.blocks.filter(b => !plays(b)).map(b => b.id);
   });
 }
@@ -176,7 +195,8 @@ export function stretch(song) {
   was.forEach((p, i) => { const k = song.parts.findIndex((q, j) => q.kind === p.kind && ![...home.values()].includes(j)); if (k >= 0) home.set(i, k); });
   for (const b of song.blocks) {
     if (b.role === 'air') song.parts.forEach(q => { q.set[b.id] = (was.find(p => p.kind === q.kind) || was[0]).set[b.id] === true; });
-    if (b.role === 'extra') b.a = Object.fromEntries(Object.entries(b.a).filter(([i]) => home.has(+i)).map(([i, v]) => [home.get(+i), v]));
+    const move = q => Object.fromEntries(Object.entries(q).filter(([i]) => home.has(+i)).map(([i, v]) => [home.get(+i), v]));
+    if (b.role === 'extra') b.a = move(b.a); if (isTake(b)) b.takes = move(b.takes);
   }
 }
 
@@ -189,7 +209,7 @@ const pick = (v, set, d) => (typeof v === 'string' && Object.prototype.hasOwnPro
 const CLIP = /^[a-z0-9]{4,24}$/, clipId = v => (typeof v === 'string' && CLIP.test(v) ? v : null);
 export const cleanWords = w => String(w).replace(/\s+/g, ' ').trim().slice(0, 60);
 function cleanTake(p) {
-  const t = noTake([0, 1, 2, 3].map(i => (p && Array.isArray(p.words) && typeof p.words[i] === 'string' ? cleanWords(p.words[i]) : ''))), clip = p && clipId(p.clip);
+  const t = noTake([0, 1, 2, 3].map(i => (p && Array.isArray(p.words) && typeof p.words[i] === 'string' ? cleanWords(p.words[i]) : '')), p && pick(p.fx, VOICES, null)), clip = p && clipId(p.clip);
   return clip ? { ...t, clip, was: clampN(p.was, 60, 170, 100), key: clampN(p.key, 0, 11, null), slide: clampN(p.slide, -300, 300, 0), peaks: typeof p.peaks === 'string' && p.peaks.length === SLICES && /^[a-z0-9]+$/.test(p.peaks) ? p.peaks : '0'.repeat(SLICES) } : t;
 }
 function cleanPattern(role, p, inst) {
@@ -236,6 +256,7 @@ export function tidy(raw) {
     if ('touch' in n) n.touch = b.touch === 'bouncy' ? 'bouncy' : 'smooth';
     if ('fx' in n) n.fx = pick(b.fx, VOICES, 'plain');
     if ('say' in n) { n.say = pick(b.say, SAYS, 'la'); n.clip = clipId(b.clip); }
+    if (isTake(n) && b.takes && typeof b.takes === 'object') for (let i = 0; i < MAX_PARTS; i++) if (b.takes[i] && typeof b.takes[i] === 'object') n.takes[i] = cleanTake(b.takes[i]);
     n.a = cleanPattern(role, b.a, n.inst); n.b = b.b ? cleanPattern(role, b.b, n.inst) : null;
     if (dots && n.touch === 'smooth') { n.a = heldOn(n.a); n.b = heldOn(n.b); }
     if (old && role === 'chords') { n.a = STYLES[pick(b.style, STYLES, 'long')].key.repeat(4); n.b = null; }
@@ -254,6 +275,7 @@ export function tidy(raw) {
     });
   if (parts.length) s.parts = parts;
   for (const b of s.blocks) if (b.role === 'extra') for (const i of Object.keys(b.a)) if (+i >= s.parts.length) delete b.a[i];
+  for (const b of s.blocks) if (isTake(b)) for (const i of Object.keys(b.takes)) if (isHome(s, +i, s.parts[i] && usesOf(s.parts[i]))) delete b.takes[i];
   arrange(s);
   s.made = clampN(raw.made, 0, 4e12, Date.now()); s.updated = clampN(raw.updated, 0, 4e12, Date.now());
   return s;
@@ -282,13 +304,13 @@ export const found = {
 
 export const prefs = { get(k, d) { return (read('musicmaker.prefs') || {})[k] ?? d; }, set(k, v) { write('musicmaker.prefs', { ...read('musicmaker.prefs'), [k]: v }); } };
 // Which recordings do songs still need?
-export const clipsIn = songs => new Set(songs.flatMap(s => s.blocks.flatMap(b => (isTake(b) ? [b.a, b.b].map(p => p && p.clip) : [b.clip]))).filter(Boolean));
+export const clipsIn = songs => new Set(songs.flatMap(s => s.blocks.flatMap(b => (isTake(b) ? allTakes(b).map(p => p.clip) : [b.clip]))).filter(Boolean));
 
 // ---------------------------------------------------------------- a song inside a link
 // Your voice stays behind: a link holds the words and the notes, for someone else to sing.
 function silent(song) {
   const s = clone(song);
-  for (const b of s.blocks) { if ('clip' in b) b.clip = null; if (isTake(b)) { b.a = noTake(b.a.words); if (b.b) b.b = noTake(b.b.words); } }
+  for (const b of s.blocks) { if ('clip' in b) b.clip = null; if (isTake(b)) { b.a = noTake(b.a.words, b.a.fx); if (b.b) b.b = noTake(b.b.words, b.b.fx); b.takes = Object.fromEntries(Object.entries(b.takes).filter(([, p]) => wordsIn(p)).map(([i, p]) => [i, noTake(p.words, p.fx)])); } }
   return s;
 }
 export function toLink(song) {

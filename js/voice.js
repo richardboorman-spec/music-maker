@@ -3,10 +3,12 @@
 //  2. Your voice: recordings are cut into single vibrations of the vocal cords, which can then be
 //     put back closer together (higher), further apart (lower) or resized (a bigger or smaller throat).
 import { MOODS, chordPcs } from './theory.js';
+import { LINES } from './extras.js';
 import { hz, rng, noiseFrom, Biquad, filt, sawOsc, finish, buf, burst, level } from './synth.js';
 
 const TAU = Math.PI * 2;
 export const VOICE_RATE = 32000;
+export const LEAD = 0.1; // a line may start this much before its beat, because words start with a consonant
 export const HEAD = 0.25, TAIL = 0.5; // recordings keep a little before the first beat and after the last
 
 // ================================================================ singers
@@ -140,11 +142,12 @@ export function analyse(x, sr) {
 
 /* Put the vibrations back together. pitch(seconds, was) says how high; stretch > 1 is slower;
    throat > 1 is smaller, like a mouse. */
-export function rebuild(an, { pitch, stretch = 1, throat = 1 }) {
-  const { x, sr, pos, per, voiced } = an, out = new Float32Array(Math.ceil(x.length * stretch)), sum = new Float32Array(out.length);
+export function rebuild(an, { pitch, stretch = 1, throat = 1, from = null, secs = 0 }) { // from(seconds out) = seconds in, if the speed changes along the way
+  const { x, sr, pos, per, voiced } = an, out = new Float32Array(Math.ceil(from ? secs * sr : x.length * stretch)), sum = new Float32Array(out.length);
   let t = 0, k = 0, before = -1;
   while (t < out.length && pos.length) {
-    const want = t / stretch; while (k + 1 < pos.length && Math.abs(pos[k + 1] - want) <= Math.abs(pos[k] - want)) k++;
+    if (from && from(t / sr) < 0) { t += 64; continue; } // nothing yet
+    const want = from ? from(t / sr) * sr : t / stretch; while (k + 1 < pos.length && Math.abs(pos[k + 1] - want) <= Math.abs(pos[k] - want)) k++;
     const T = per[k], v = voiced[k], P = v ? sr / pitch(want / sr, sr / T) : T, h = Math.max(2, Math.round(T / throat)), c = Math.round(v ? t : t + (pos[k] - want) * stretch * (stretch === 1 ? 1 : 0));
     const flip = !v && before === k ? -1 : 1; before = k; // reversing repeated hiss stops it buzzing
     for (let j = -h; j <= h; j++) {
@@ -199,6 +202,20 @@ function word(an, sr, fx, m) {
   }
   const near = 12 * Math.round((midi(an.mid) - 71) / 12), oct = Math.max(-24, Math.min(12, near)) + (fx === 'giant' ? -12 : fx === 'mouse' ? 12 : 0), f = hz(m + oct);
   return rebuild(an, { pitch: fx === 'robot' ? () => f : t => f * (1 - 0.02 * Math.exp(-t / 0.05)), throat: { giant: 0.8, mouse: 1.36 }[fx] || 1 });
+}
+
+/* "p:line:bpm:key:feeling" -> a line sung by a real singer, moved to fit the song. LINES says when each
+   word was sung and which note it was, so every word lands on its beat and in the song's own scale. */
+function line(an, sr, id, [bpm, key, mood]) {
+  const { home, at, end } = LINES[id], beat = 60 / bpm, M = MOODS[mood] || MOODS.sunny, lead = LEAD, last = at.length - 1;
+  const to = at.map(([, b]) => lead + b * beat), slow = Math.min(1.6, Math.max(0.6, beat * (at[last][1] - at[0][1]) / (at[last][0] - at[0][0]) || 1)), secs = to[last] + (end - at[last][0]) * slow + 0.05;
+  const note = (scale, n) => scale[(n % 7 + 7) % 7] + 12 * Math.floor(n / 7), which = t => { let j = 0; while (j < last && t >= to[j + 1]) j++; return j; };
+  const from = t => { const j = which(t); if (t < to[0]) return at[0][0] - (to[0] - t); return j < last ? at[j][0] + (t - to[j]) / (to[j + 1] - to[j]) * (at[j + 1][0] - at[j][0]) : at[last][0] + (t - to[last]) / slow; };
+  // What was really sung on each word, so it can be put exactly in tune without ironing out the person
+  const { pos, per, voiced } = an, sung = at.map(([s, , n], j) => { const e = j < last ? at[j + 1][0] : end, v = []; for (let k = 0; k < pos.length; k++) if (voiced[k] && pos[k] >= (s + (e - s) * 0.2) * sr && pos[k] < (s + (e - s) * 0.8) * sr) v.push(midi(sr / per[k])); v.sort((p, q) => p - q); return v.length ? v[v.length >> 1] : home + note(MOODS.sunny.seven, n); });
+  const shift = ((+key - home) % 12 + 18) % 12 - 6, goal = at.map(([, , n]) => home + shift + note(M.seven, n));
+  let now = null, was = 0; const pitch = (s, f) => { let j = 0; while (j < last && s >= at[j + 1][0]) j++; const off = Math.max(-1.5, Math.min(1.5, midi(f) - sung[j])); now = now === null ? goal[j] : now + (goal[j] - now) * (1 - Math.exp(-Math.max(0, s - was) / 0.018)); was = s; return hz(now + off * 0.5); };
+  const out = rebuild(an, { pitch, from, secs }), f = Math.floor(sr * 0.04); for (let i = 0; i < f; i++) { out[out.length - 1 - i] *= i / f; if (i * 4 < f) out[i] *= i * 4 / f; } return out;
 }
 
 // ================================================================ fresh from the microphone
@@ -273,6 +290,7 @@ export function renderVoice(key, clip) {
   const [kind, a, b, ...rest] = key.split(':'), sr = VOICE_RATE; let seed = 11; for (const c of key) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
   if (kind === 's') return { rate: sr, data: level(sing(a, b, +rest[0], sr, rng(seed)), sr, 0.16) };
   if (!clip) return null;
+  if (kind === 'p') return { rate: sr, data: level(line(lookAt(`p${a}`, clip), sr, a, [b, ...rest]), sr, 0.17) };
   const an = lookAt(a, clip), data = kind === 't' ? take(an, sr, [b, ...rest]) : word(an, sr, b, +rest[0]);
   return { rate: sr, data: level(data, sr, kind === 't' ? 0.17 : 0.18) };
 }

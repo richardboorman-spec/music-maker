@@ -142,17 +142,16 @@ export function editable(block, part) {
   return block.b;
 }
 
-/* Who plays in each section. Songs grow: a small intro, a verse with room in it, everyone in the
-   chorus, and a gentle ending. Worked out again whenever the band changes, but anything put in or
+/* Who plays in each section. Songs grow: a small intro, everyone in the verse and chorus, and a
+   gentle ending. Worked out again whenever the band changes, but anything put in or
    taken out by hand stays that way. */
 const STARTS = ['chords'], ENDS = ['chords', 'tune'], LAST_RESORT = ['chords', 'tune', 'voice', 'bass', 'beat'];
 export function arrange(song) {
-  const ready = song.blocks.filter(b => !b.mute && !blockEmpty(b) && !isPlaced(b)), nth = b => song.blocks.filter(x => x.role === b.role).indexOf(b);
+  const ready = song.blocks.filter(b => !b.mute && !blockEmpty(b) && !isPlaced(b));
   song.parts.forEach((p, i) => {
     let on = () => true;
     if (p.kind === 'intro') on = b => STARTS.includes(b.role); if (p.kind === 'ending') on = b => ENDS.includes(b.role);
     if (p.kind === 'break') on = b => !['beat', 'bass'].includes(b.role);
-    if (p.kind === 'verse') on = b => !['tune', 'voice', 'chords'].includes(b.role) || nth(b) === 0; // extra ones wait for the chorus
     // There has to be some music, whatever there is so far.
     if (ready.length && !ready.some(on)) { const r = LAST_RESORT.find(x => ready.some(b => b.role === x)), was = on; on = b => was(b) || b.role === r; }
     const plays = b => (b.id in p.set ? p.set[b.id] : b.role === 'extra' ? !!b.a[i] : b.role !== 'air' && on(b));
@@ -246,8 +245,8 @@ export function tidy(raw) {
     .filter(p => p && pick(p.kind, PARTS, null))
     .map(p => {
       const set = {}, off = Array.isArray(p.off) ? p.off : [], was = p.set && typeof p.set === 'object' ? p.set : {};
-      // Before the fourth version a whole section was either chosen by hand (own) or not, and rain went everywhere it liked.
-      for (const b of s.blocks) { if (own) { if (typeof was[b.id] === 'boolean') set[b.id] = was[b.id]; } else if (old || p.own || b.role === 'air') set[b.id] = !off.includes(b.id); }
+      // Before the fourth version a whole section was either chosen by hand (own) or not, rain went everywhere it liked, and a second singer or player sat out the verse.
+      for (const b of s.blocks) { if (own) { if (typeof was[b.id] === 'boolean') set[b.id] = was[b.id]; } else if (old || p.own || b.role === 'air') set[b.id] = !off.includes(b.id); else if (p.kind === 'verse' && off.includes(b.id) && !blockEmpty(b)) set[b.id] = false; }
       return { kind: p.kind, set, off: [], fill: !!p.fill };
     });
   if (parts.length) s.parts = parts;

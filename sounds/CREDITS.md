@@ -1,6 +1,28 @@
 # Where the sounds came from
 
-Everything in this folder is free to use, share and change, including in songs that are sold.
+Everything in this folder is free to use, share and change, including in songs that are sold. Only the real singing asks for something back: a credit. Only the real singing asks for something back: a credit. Only the real singing asks for something back: a credit.
+
+## Real singing
+
+These have to be credited wherever they are used, including in a song that you put online. This line does it:
+
+> Singing from VocalSet by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo (https://doi.org/10.5281/zenodo.1442513), CC BY 4.0, cut up and retuned.
+
+[VocalSet: A Singing Voice Dataset](https://zenodo.org/records/1442513), version 1.1, is under the [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) licence.
+**Changes made:** single lines were cut out and evened out, and the app changes their speed and notes to fit each song.
+
+| File | What is sung | Who by |
+| --- | --- | --- |
+| `row` | “Row, row, row your boat” | female singer 1 |
+| `gently` | “Gently down the stream” | male singer 3 |
+| `merrily` | “Merrily, merrily, merrily, merrily” | female singer 1 |
+| `life` | “Life is but a dream” | female singer 7 |
+| `row2` | “Row, row, row your boat” | female singer 7 |
+| `row3` | “Row, row, row your boat” | male singer 3 |
+| `merrily2` | “Merrily, merrily, merrily, merrily” | female singer 7 |
+| `merrily3` | “Merrily, merrily, merrily, merrily” | male singer 3 |
+| `dona` | the end of “Dona nobis pacem” | female singer 7 |
+| `run` | a fast arpeggio | female singer 7 |
 
 ## Recordings given away by the people who made them
 

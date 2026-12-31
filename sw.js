@@ -4,7 +4,7 @@ const FILES = ['./', 'style.css', 'manifest.webmanifest', 'fonts/gabarito.woff2'
   ...['app', 'ui', 'art', 'clips', 'engine', 'extras', 'guide', 'ideas', 'mic', 'mic-worklet', 'render', 'song', 'synth', 'synth-worker', 'theory', 'voice'].map(f => `js/${f}.js`),
   ...`cheer clap laugh evil sip sneeze snore burp dog cat rooster cow pig crow cork can pour smash knock creak bell alarm
     horn siren till flush splash thunder bang badum roll airhorn scratch rewind tada womp boing whistle laser sparkle
-    whoosh`.split(/\s+/).map(f => `sounds/${f}.mp3`)];
+    whoosh row gently merrily life row2 row3 merrily2 merrily3 dona run`.split(/\s+/).map(f => `sounds/${f}.mp3`)];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

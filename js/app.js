@@ -1,6 +1,6 @@
 import { LANES, ROLES, ORDER, INST, SAYS, VOICES, MOODS, MOOD_ORDER, STYLES, TUNE_ROWS, BASS_ROWS, BASS_NAMES, chordName, keyName, tuneNote, tuneName, bassNote, isHomeRow, rowFitsChord, convertRow, tempoWord } from './theory.js';
 import { EMPTY, PARTS, MAX_BLOCKS, usesOf, arrange, plays, putIn, letGo, chosen, remove, stretch, restsIn, isPlaced, extrasIn, newSong, newBlock, blankPattern, pat, progOf, chordsOf, chordIn, putChord, setAt, hits, isNote, lasts, noteAt, lay, rub, whole, inBars, setBar, ringOn, blockEmpty, songEmpty, editable, clone, tidy, uid, isTake, isTune, wordsIn, cleanWords, SLICES, shelf, found, prefs, clipsIn, toLink, fromLink, inventName } from './song.js';
-import { SETS, EXTRAS, beatsLong } from './extras.js';
+import { SETS, EXTRAS, LINES, CROWDS, beatsLong } from './extras.js';
 import { beatIdea, chordIdea, rhythmIdea, bassIdea, tuneIdea, wordsIdea, extraIdea } from './ideas.js';
 import { beatNudge, chordNudge, bassNudge, tuneNudge, takeNudge, mapNudge, hint, DISCOVERIES, newlyTrue } from './guide.js';
 import { Engine, LOOP, songSeconds } from './engine.js';
@@ -287,7 +287,7 @@ function addSheet() {
 // into = the section whose square was tapped, if one was.
 function soundSheet(role, block, into = -1) {
   let chosen = block ? block.inst : null; const placing = role === 'air' && !block, spots = new Set(into >= 0 ? [into] : []);
-  const grids = (role !== 'voice' ? [['', ROLES[role].insts]] : block ? [['', ROLES.voice.insts.filter(i => i !== 'me')]] : [['Your own voice', ['me', 'word']], ['Or borrow a singer', ['high', 'low', 'crowd', 'bot']]]).map(([t, ids]) => [t, ids, el('div', { cls: `sounds ${ids[0] === 'me' ? 'pair' : ''}` })]);
+  const grids = (role !== 'voice' ? [['', ROLES[role].insts]] : block ? [['', ROLES.voice.insts.filter(i => i !== 'me')]] : [['Your own voice', ['me', 'word']], ['Or borrow a singer', ['high', 'low', 'crowd', 'bot']]]).map(([t, ids]) => [t, ids, el('div', { cls: `sounds ${ids[0] === 'me' ? 'pair' : ids[0] === 'high' && !block ? 'quad' : ''}` })]);
   const audition = inst => {
     engine.wake(); const b = block || { ...newBlock(role, inst), id: `try${inst}` }; const s = preview || song;
     if (role === 'air') engine.tapAir(b);
@@ -310,7 +310,7 @@ function soundSheet(role, block, into = -1) {
     const b = newBlock(role, chosen); change(s => { s.blocks.push(b); if (placing) spots.forEach(i => putIn(s, i, b, true)); else { arrange(s); if (into >= 0 && !plays(s, into, b)) putIn(s, into, b, true); } }, { redraw: false });
     if (role === 'air') { engine.hushExtra(); go('studio'); } else go('editor', { block: b.id }); // everything but air starts silent, and waits for you
   } }, block ? 'Done' : `Add ${ROLES[role].name.toLowerCase()}`);
-  draw(); ready(); sheet(block ? 'Change the sound' : role === 'voice' ? 'Who’s singing?' : `Pick a ${ROLES[role].name.toLowerCase()} sound`.replace('a air', 'an air'), [grids.map(([t, , g]) => (t ? el('div', { cls: 'field' }, el('b', {}, t), g) : g)), placing && el('div', { cls: 'field' }, el('b', {}, 'Where should it play?'), whereChips(i => spots.has(i), (which, on) => { which.forEach(i => (on ? spots.add(i) : spots.delete(i))); ready(); })), el('div', { cls: 'row end' }, addBtn)], { onclose: () => { if (role === 'air') engine.hushExtra(); if (!block && engine.rig) ROLES[role].insts.forEach(i => setTimeout(() => engine.rig.drop(`try${i}`), 2500)); } });
+  draw(); ready(); sheet(block ? 'Change the sound' : role === 'voice' ? 'Who’s singing?' : `Pick a ${ROLES[role].name.toLowerCase()} sound`.replace('a air', 'an air'), [grids.map(([t, , g]) => (t ? el('div', { cls: 'field' }, el('b', {}, t), g) : g)), placing && el('div', { cls: 'field' }, el('b', {}, 'Where should it play?'), whereChips(i => spots.has(i), (which, on) => { which.forEach(i => (on ? spots.add(i) : spots.delete(i))); ready(); })), role === 'voice' && !block && el('div', { cls: 'field' }, el('b', {}, 'Or drop in a real one'), el('button', { cls: 'pill quiet', onclick: () => { closeSheet(); openExtras(into >= 0 ? into : Math.max(0, song.parts.findIndex(p => p.kind === 'verse')), 'sing'); } }, icon('star'), 'Lines sung by real singers')), el('div', { cls: 'row end' }, addBtn)], { onclose: () => { if (role === 'air') engine.hushExtra(); if (!block && engine.rig) ROLES[role].insts.forEach(i => setTimeout(() => engine.rig.drop(`try${i}`), 2500)); } });
 }
 
 // A little map of the song to switch on and off. is(i) = is it on? set([i], on) = make it so.
@@ -437,6 +437,7 @@ function tweakSheet(b) {
     b.role === 'extra' && b.a[spot] && el('button', { cls: 'item', onclick: () => { change(() => { delete b.a[spot]; }); closeSheet(); } }, icon('close'), `Take them all out of the ${PARTS[song.parts[spot].kind].name.toLowerCase()}`),
     !isPlaced(b) && el('button', { cls: 'item', onclick: () => { change(s => { if (b.role === 'chords' && s.blocks.filter(x => x.role === 'chords').length < 2) s.prog[part] = '....'; b[part] = blankPattern(b.role, b.inst); }); closeSheet(); } }, icon('close'), 'Rub it all out'),
     el('button', { cls: 'item danger', onclick: () => { change(s => remove(s, b.id), { redraw: false }); if (engine.rig) engine.rig.drop(b.id); if (!song.blocks.length) halt(); go('studio'); } }, icon('bin'), 'Delete it from the song')));
+  if (b.role === 'extra') items.push(el('p', { cls: 'credit' }, 'The real singing is from VocalSet by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo, cut up and retuned here. ', el('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'Free to use'), ' as long as they’re named.'));
   sheet(INST[b.inst].name, items);
 }
 
@@ -849,8 +850,8 @@ function extraEditor(stage, tools, nudge, switches, turn) {
   const board = el('div', { cls: 'board' }, [0, 1, 2, 3].map(r => [turn.discs[r], ...squares.slice(r * 4, r * 4 + 4)])), tabs = el('div', { cls: 'drawers', role: 'group', 'aria-label': 'Kinds of sound' }), sounds = el('div', { cls: 'drawer' });
   stage.append(board); tools.append(tabs, sounds); let shown = '', on = -1;
   const fill = () => {
-    tabs.replaceChildren(...Object.entries(SETS).map(([id, s]) => el('button', { 'aria-pressed': String(id === drawer), onclick: () => { drawer = id; fill(); } }, s.name)));
-    sounds.replaceChildren(...SETS[drawer].of.map(id => el('button', { cls: `noise ${EXTRAS[id].sung ? 'sung' : ''}`, data: { id }, 'aria-pressed': String(id === inHand), onclick: () => { inHand = id; engine.tapExtra(me(), id); sounds.querySelectorAll('.noise').forEach(n => n.setAttribute('aria-pressed', String(n.dataset.id === id))); live.refresh(); } }, el('span', { html: picture(id) }), el('b', {}, EXTRAS[id].name))));
+    tabs.replaceChildren(...Object.entries(SETS).map(([id, s]) => el('button', { 'aria-pressed': String(id === drawer), onclick: () => { drawer = id; fill(); live.refresh(); } }, s.name)));
+    sounds.replaceChildren(...SETS[drawer].of.map(id => el('button', { cls: 'noise', data: { id }, 'aria-pressed': String(id === inHand), onclick: () => { inHand = id; engine.tapExtra(me(), id); sounds.querySelectorAll('.noise').forEach(n => n.setAttribute('aria-pressed', String(n.dataset.id === id))); live.refresh(); } }, el('span', { html: picture(id) }), el('b', {}, EXTRAS[id].name))));
     if (shown !== drawer) sounds.scrollTop = sounds.scrollLeft = 0; shown = drawer;
   };
   fill();
@@ -864,7 +865,7 @@ function extraEditor(stage, tools, nudge, switches, turn) {
       if (s.dataset.id !== (id || '')) { s.dataset.id = id || ''; s.replaceChildren(...(id ? [el('span', { html: picture(id) }), el('small', {}, EXTRAS[id].name)] : [el('em', {}, k % 4 + 1)])); }
     });
     const n = Object.keys(q).length;
-    setNudge(nudge, { say: !n ? `Pick a sound, then tap a square. It will only play here, in the ${name()}.` : n > 6 ? 'That’s a lot going on! One or two in the right place is funnier.' : `Only in the ${name()}. Tap a square again to take it out.`, done: n > 0 });
+    setNudge(nudge, { say: !n && drawer === 'sing' ? 'Real singers! They fit themselves to your song. Pick a line, then tap a square.' : !n ? `Pick a sound, then tap a square. It will only play here, in the ${name()}.` : n > 6 ? 'That’s a lot going on! One or two in the right place is funnier.' : `Only in the ${name()}. Tap a square again to take it out.`, done: n > 0 });
   };
 }
 // Extras never spread by themselves, so here's how to have the same ones somewhere else.

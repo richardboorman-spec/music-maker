@@ -31,7 +31,7 @@ A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Choru
 
 **Rain and other air sounds** only play where you put them. Choose the sections when you pick the sound, or tap squares on the map later.
 
-**Extras** are sound effects: a cheer, a bottle being opened, a cow, a drum roll. Each section has sixteen beats. Pick a sound and tap the beat it should land on. The tinted squares show how long it lasts. It plays there and nowhere else, unless you press Copy and choose where else it should go.
+**Extras** are sound effects and short sung lines: a cheer, a bottle being opened, a cow, a drum roll. Each section has sixteen beats. Pick a sound and tap the beat it should land on. The tinted squares show how long it lasts. It plays there and nowhere else, unless you press Copy and choose where else it should go.
 
 **Copying.** Copy a bar (tunes, bass and singers) and Copy (chord boxes) are always there. Each opens a list of every bar you could copy, from this part and from the other one. Copy as often as you like.
 
@@ -50,6 +50,7 @@ The line at the top always suggests a next step. The Idea button fills in a star
 - **My voice.** Press Sing. Four clicks count you in, then you sing or rap over four bars while the music plays. Verse and chorus are recorded separately, and each can have words that follow along when the song plays. Then try Plain, Tuned, Trio, Robot, Giant or Mouse. The recording follows if you change the song's speed or home note.
 - **Sing a word.** Record one word or silly noise, then draw a tune with it.
 - **High singer, low singer, crowd, robot.** No microphone needed. Draw a tune and pick what they sing.
+- **Lines sung by real singers.** Under Extras, in the Singing drawer: "Row, row, row your boat", "Dona nobis pacem", a few single words, and a choir. Put one on any beat. It changes speed and notes to fit your song, even in the sad and spooky feelings. If you put a song with one of these online, copy the credit line from `sounds/CREDITS.md`.
 - **Beatbox** is in the beat sounds.
 
 The first time, the device asks to use the microphone. On a child's tablet a grown-up may need to allow it. The microphone is only open while you're recording.

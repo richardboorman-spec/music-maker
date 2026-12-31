@@ -21,7 +21,7 @@ After the first visit it works without internet, singing included.
 A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Chorus, Ending along the top, and who's playing down the side. The sections are already laid out, so there's nothing to plan. One square glows, and that's where to go next.
 
 1. **Beat.** Start with the verse, the main bit. Tap dots around the wheel and the rhythm draws a shape.
-2. **Chords.** Pick a feeling, which sets the key, the chords on offer and the colours. The piano starts silent, with four empty boxes. Fill each box with a chord, then choose how that box is played: Long, Pulse, Bounce, Skip, Roll or Chug. Only the boxes you've filled play, so you build it up one at a time. "Same in every box" copies one rhythm to the rest.
+2. **Chords.** Pick a feeling, which sets the key, the chords on offer and the colours. The piano starts silent, with four empty boxes. Fill each box with a chord, then choose how that box is played: Long, Pulse, Bounce, Skip, Roll or Chug. Only the boxes you've filled play, so you build it up one at a time. "Same in every box" copies one rhythm to the rest. While the music plays, a chord or rhythm is heard the moment you tap it.
 3. **Bass, tune, voice, air, extras.** Up to ten players. Tunes are made one bar at a time: bar 1 goes round by itself until you like it, then a button takes you to bar 2. **All 4** plays the whole tune. Tap a bar there to go back into it.
 4. **Chorus.** It copies the verse until you change something. The verse stays as it was.
 5. **The rest.** The app decides who rests in the intro and ending. Change any of it with In and out.
@@ -32,6 +32,10 @@ A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Choru
 **Rain and other air sounds** only play where you put them. Choose the sections when you pick the sound, or tap squares on the map later.
 
 **Extras** are sound effects and short sung lines: a cheer, a bottle being opened, a cow, a drum roll. Each section has sixteen beats. Pick a sound and tap the beat it should land on. The tinted squares show how long it lasts. It plays there and nowhere else, unless you press Copy and choose where else it should go.
+
+**Changing the feeling.** Press Feeling and tap as many as you like: each one starts again from Home, so they're easy to compare. If the song hasn't got at least two different chords of its own yet, the app borrows some for the taste and takes them away again afterwards.
+
+**Telling chords apart.** New chords are spread out, with their own root at the bottom, so each one sounds clearly different. Songs made before this keep the closer sound they were made with. To swap, open the chord page, press More and choose Spread out or Close together.
 
 **Copying.** Copy a bar (tunes, bass and singers) and Copy (chord boxes) are always there. Each opens a list of every bar you could copy, from this part and from the other one. Copy as often as you like.
 

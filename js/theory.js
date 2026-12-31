@@ -194,6 +194,9 @@ export const TUNE_ROWS = 11;
 export const BASS_ROWS = 5;
 export const BASS_NAMES = ['root', '3rd', '5th', '6th', 'octave'];
 
+// How a chord's notes are spread out. Songs from before there was a choice keep the first.
+export const SHAPES = { close: { name: 'Close together' }, wide: { name: 'Spread out' } };
+
 const mod = (a, n) => ((a % n) + n) % n;
 
 // ---------- naming notes properly (Eb in F minor-ish keys, D# in E harmonic minor) ----------
@@ -234,8 +237,20 @@ export function chordVoicing(moodId, key, i) {
     .sort((a, b) => a - b);
 }
 
+/* The same chord opened out, as two hands would play it: its root at the bottom, then the fifth, the root again and
+   the third on top. Close together, chords share most of their notes and are hard to tell apart. Like this, each one
+   starts somewhere different and ends somewhere different, so the change is easy to hear on a small speaker. */
+const WIDE = { maj: [0, 7, 12, 16], min: [0, 7, 12, 15], maj7: [0, 7, 11, 16], m7: [0, 7, 10, 15], dom9: [0, 4, 10, 14] };
+// Two chords in one feeling can grow from the same note (Lift and Creep in Spooky). The further one goes up an octave.
+const lifted = (moodId, i) => { const all = MOODS[moodId].chords; return all.findIndex(c => c.off === all[i].off) < i ? 12 : 0; };
+export function chordWide(moodId, key, i) {
+  const c = MOODS[moodId].chords[i], home = 45 + mod(key - 45, 12), root = home + (c.off > 7 ? c.off - 12 : c.off) + lifted(moodId, i);
+  return WIDE[c.q].map(n => root + n);
+}
+export const chordThird = (moodId, i) => Q[MOODS[moodId].chords[i].q].notes[1];
+
 // The same chord on an electric guitar: one low note, which the sound itself builds up into a power chord.
-export const powerRoot = (moodId, key, i) => 40 + mod(key + MOODS[moodId].chords[i].off - 40, 12);
+export const powerRoot = (moodId, key, i, wide) => 40 + mod(key + MOODS[moodId].chords[i].off - 40, 12) + (wide ? lifted(moodId, i) : 0);
 
 export function bassNote(moodId, key, chord, row) {
   const c = MOODS[moodId].chords[chord];

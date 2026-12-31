@@ -1,5 +1,5 @@
 // What a song is, how it's kept, and how it travels between devices.
-import { MOODS, ROLES, LANES, STYLES, STYLE_OF, SAYS, VOICES, TUNE_ROWS, BASS_ROWS } from './theory.js';
+import { MOODS, ROLES, LANES, STYLES, STYLE_OF, SHAPES, SAYS, VOICES, TUNE_ROWS, BASS_ROWS } from './theory.js';
 import { EXTRAS } from './extras.js';
 
 /*
@@ -13,7 +13,8 @@ import { EXTRAS } from './extras.js';
   }
   Every pattern has a verse version (a) and, once something is changed, a chorus version (b).
     beat  { boom, crack, tick, tss, pop } each a 16 character string, 'x' = hit
-    chords four letters, how each bar is played (l p b s r c, '.' = this instrument rests)
+    chords four letters, how each bar is played (l p b s r c, '.' = this instrument rests). shape = how the notes of
+          a chord are spread out: 'wide' for anything new, 'close' for songs made before there was a choice
     bass  16 characters: '.' nothing, a row 0-4 where a note starts, '-' while it's still being held
     tune  four strings of 16, the same way, with the row in base 36. A held note can carry on into the next bar
     voice the same as a tune, for a singer or a recorded word. For your own voice:
@@ -73,6 +74,7 @@ export function newBlock(role, inst) {
   if (isTune(b)) { b.scale = 5; b.touch = 'smooth'; }
   if (role === 'voice') { b.fx = 'plain'; if (inst !== 'me') { b.say = 'la'; b.clip = null; } }
   if (role === 'bass') b.touch = 'smooth';
+  if (role === 'chords') b.shape = 'wide';
   return b;
 }
 
@@ -237,6 +239,7 @@ export function tidy(raw) {
     n.a = cleanPattern(role, b.a, n.inst); n.b = b.b ? cleanPattern(role, b.b, n.inst) : null;
     if (dots && n.touch === 'smooth') { n.a = heldOn(n.a); n.b = heldOn(n.b); }
     if (old && role === 'chords') { n.a = STYLES[pick(b.style, STYLES, 'long')].key.repeat(4); n.b = null; }
+    if ('shape' in n) n.shape = pick(b.shape, SHAPES, blockEmpty(n) ? 'wide' : 'close'); // old songs keep the sound they were made with
     return n;
   }).filter(Boolean);
   { let one = false; s.blocks = s.blocks.filter(b => b.role !== 'extra' || (!one && (one = true))); } // they all share a row

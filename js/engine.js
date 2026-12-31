@@ -6,7 +6,7 @@ import { render } from './render.js';
 import { HEAD, TAIL, CLICK, LEAD, resample } from './voice.js';
 import { LINES, CROWDS } from './extras.js';
 import { clips } from './clips.js';
-import { PARTS, pat, chordsOf, chordIn, blockEmpty, isTake, isTune, SLICES, isNote, hits, lasts, nextNote, loose, extrasIn } from './song.js';
+import { PARTS, usesOf, takeAt, fxOf, pat, chordsOf, chordIn, blockEmpty, isTake, isTune, SLICES, isNote, hits, lasts, nextNote, loose, extrasIn } from './song.js';
 
 const ROOM = { beat: 0.07, chords: 0.26, bass: 0.03, tune: 0.3, voice: 0.2, air: 0.04, extra: 0.1 };
 const ECHO = { tune: 0.14, voice: 0.09 };
@@ -33,10 +33,10 @@ const rolled = (song, b, chord) => { const [n, ...rest] = chordNotes(song, b, ch
 // What to play for an extra: a sound just as it is, or one or more singers fitted to this song's speed and scale.
 export const extraKeys = (song, id) => (LINES[id] || CROWDS[id] ? (CROWDS[id] || [id]).map(x => `p:${x}:${song.bpm}:${song.key}:${song.mood || 'sunny'}`) : [`c:${id}`]);
 // A recording follows the song: its speed always, and its key and chords if the effect listens to them.
-function takeKey(song, b, part) {
-  const p = pat(b, part); if (!p.clip) return null;
-  const shift = song.mood && p.key !== null ? ((song.key - p.key + 18) % 12) - 6 : 0, m = song.mood && ['tuned', 'trio', 'robot'].includes(b.fx) ? `${song.mood}:${song.key}` : '-:0';
-  return `t:${p.clip}:${b.fx}:${p.was}:${song.bpm}:${shift}:${m}:${song.mood && ['trio', 'robot'].includes(b.fx) ? chordsOf(song, part).join('') : '0000'}`;
+function takeKey(song, b, p, part) {
+  if (!p.clip) return null; const fx = fxOf(b, p);
+  const shift = song.mood && p.key !== null ? ((song.key - p.key + 18) % 12) - 6 : 0, m = song.mood && ['tuned', 'trio', 'robot'].includes(fx) ? `${song.mood}:${song.key}` : '-:0';
+  return `t:${p.clip}:${fx}:${p.was}:${song.bpm}:${shift}:${m}:${song.mood && ['trio', 'robot'].includes(fx) ? chordsOf(song, part).join('') : '0000'}`;
 }
 
 let roomTone = null;
@@ -154,7 +154,7 @@ class Rig {
       } else if (b.role === 'extra') {
         const k = bar * 4 + i / 4, id = !beat && extrasIn(b, where)[k]; if (id && this.extra(b, song, id, time).length) out.push([b.id, k]);
       } else if (isTake(b)) { // the sound comes from sing(); this is for the pictures
-        const p = pat(b, part), k = bar * 16 + i; if (p.clip && i % 2 === 0 && parseInt(p.peaks[k / LOOP * SLICES], 36) > 6) out.push([b.id, k / 2]);
+        const p = takeAt(song, b, where, part), k = bar * 16 + i; if (p.clip && i % 2 === 0 && parseInt(p.peaks[k / LOOP * SLICES], 36) > 6) out.push([b.id, k / 2]);
       } else if (isTune(b)) {
         const p = pat(b, part), c = p[bar][i]; if (!isNote(c) || (skip && skip.id === b.id)) continue;
         // One bar going round by itself: a note stops at the end of it, even if it's written to carry on.
@@ -204,18 +204,18 @@ class Rig {
   sing(song, active, at, t, sps) {
     const pos = at ? at.bar * BAR + at.i : 0, want = active.filter(isTake);
     for (const [id, k] of this.tapes) {
-      const b = want.find(x => x.id === id), key = b && takeKey(song, b, at.part);
-      if (key && pos && Math.abs(k.zero - (t - pos * sps)) < 0.02 && k.slide === pat(b, at.part).slide && (k.key === key || !this.bank.get(key))) { this.chain(b, song); continue; }
+      const b = want.find(x => x.id === id), p = b && takeAt(song, b, at.where, at.part), key = p && takeKey(song, b, p, at.part);
+      if (key && pos && Math.abs(k.zero - (t - pos * sps)) < 0.02 && k.slide === p.slide && (k.key === key || (k.clip === p.clip && !this.bank.get(key)))) { this.chain(b, song); continue; }
       this.tapes.delete(id); const out = pos ? 0.02 : 0.3; k.g.gain.setTargetAtTime(0, t + out, 0.04); k.s.stop(t + out + 0.4);
     }
     for (const b of want) {
-      const p = pat(b, at.part), key = takeKey(song, b, at.part); if (this.tapes.has(b.id) || !key) continue;
+      const p = takeAt(song, b, at.where, at.part), key = takeKey(song, b, p, at.part); if (this.tapes.has(b.id) || !key) continue;
       const buf = this.bank.get(key), got = buf ? { buf, rate: 1 } : this.bank.nearest(key); if (!got) continue;
       // Begin a touch before the bar does, so the start of the first word isn't cut off.
       const lead = pos ? 0 : Math.max(0, Math.min(0.1, t - this.ctx.currentTime - 0.005)); let from = HEAD * p.was / song.bpm + pos * sps - p.slide / 1000 - lead, start = t - lead; if (from < 0) { start -= from; from = 0; }
       const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = got.buf; s.playbackRate.value = got.rate; s.connect(g); g.connect(this.chain(b, song).in);
       g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(1, start + (pos ? 0.03 : 0.01)); s.start(start, from * got.rate);
-      this.tapes.set(b.id, { s, g, key, zero: t - pos * sps, slide: p.slide });
+      this.tapes.set(b.id, { s, g, key, clip: p.clip, zero: t - pos * sps, slide: p.slide });
     }
   }
 }
@@ -235,7 +235,7 @@ export const songSeconds = song => songSteps(song) * 15 / song.bpm;
 // Where are we, and who's playing? n counts sixteenths from the top.
 // ears = { on, off }: while you're making one block you always hear it, and can hush the others.
 // only = [first, last]: the bars being gone round, if it isn't all four.
-// where = which section that is, for the extras, which belong to one section each.
+// where = which section that is, for extras and your own voice, which can be different in every one.
 function locate(song, mode, part, n, ears, only, where) {
   const i = n % BAR, bar = Math.floor(n / BAR) % 4;
   if (mode === 'loop') return { part, idx: -1, where, bar, i, then: only && bar === only[1] ? only[0] : (bar + 1) % 4, active: song.blocks.filter(b => b.id === ears.on || (!b.mute && !ears.off.has(b.id))) };
@@ -251,7 +251,7 @@ export function keysFor(song) {
     if (b.role === 'beat') LANES.forEach(l => k.add(`d:${b.inst}:${l.id}`));
     else if (b.role === 'air') k.add(`a:${b.inst}`);
     else if (b.role === 'extra') Object.values(b.a).forEach(q => Object.values(q).forEach(id => extraKeys(song, id).forEach(x => k.add(x))));
-    else if (isTake(b)) for (const part of ['a', 'b']) { const t = takeKey(song, b, part); if (t) k.add(t); }
+    else if (isTake(b)) [...song.parts.map((p, i) => [takeAt(song, b, i, usesOf(p)), usesOf(p)]), [pat(b, 'a'), 'a'], [pat(b, 'b'), 'b']].forEach(([p, part]) => { const t = takeKey(song, b, p, part); if (t) k.add(t); });
     else if (song.mood) {
       const chords = new Set([...chordsOf(song, 'a'), ...chordsOf(song, 'b'), 0]);
       if (b.role === 'chords') chords.forEach(c => {

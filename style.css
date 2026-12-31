@@ -142,7 +142,7 @@ input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; hei
 .pickhead .copy { min-height: 36px; padding: 0 11px; margin: -9px 0; flex: none; gap: 6px; } .pickhead .linkish { white-space: nowrap; } .pickhead > b { flex: 1; }
 .drawers { display: flex; gap: 4px; justify-content: center; width: 100%; } .drawers button { flex: 0 1 auto; min-height: 38px; padding: 0 11px; border-radius: 19px; font-weight: 700; font-size: 15px; } .drawers button[aria-pressed=true] { background: var(--fg); color: var(--ground); }
 .drawer { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; align-content: start; overflow-y: auto; height: 180px; padding: 3px; } .noise { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 70px; border-radius: 12px; padding: 5px 3px; background: var(--extra); color: var(--ink); --pa: var(--paper); --pb: var(--ink); --pc: var(--extra); } .noise > span { width: 38px; height: 38px; } .noise b { font-size: 12.500px; line-height: 1; text-align: center; } .noise[aria-pressed=true] { box-shadow: inset 0 0 0 4px var(--ink); }
-.seg.has span::after { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-left: 4px; vertical-align: middle; }
+.seg.has span::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
 /* ------------------------------------------------------------ moods */
 .moods { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, 1fr); grid-auto-rows: minmax(104px, 1fr); gap: 8px; overflow: auto; margin: 0 -4px; padding: 4px; } .mood { position: relative; background: var(--ground); color: var(--fg); overflow: hidden; padding: 12px 14px; display: flex; flex-direction: column; align-items: flex-start; } .mood b { position: relative; font-size: 24px; font-weight: 800; letter-spacing: -.015em; line-height: 1; } .mood small { position: relative; font-size: 14px; font-weight: 600; } .mood-art { position: absolute; inset: 0; } .mood-art svg { overflow: visible; } .mood[aria-pressed=true] { box-shadow: inset 0 0 0 5px var(--fg); } .mood:focus-visible { outline-offset: -8px; }
@@ -226,6 +226,12 @@ input.line-in { font-size: 20px; padding: 8px 0; border-bottom-width: 3px; } .ka
   .listen { display: grid; grid-template: auto 1fr / auto minmax(0, 1fr); gap: 0 48px; } .listen .top { grid-area: 1 / 2; } .poster { grid-area: 1 / 1 / 3 / 2; width: min(52vw, calc(100dvh - 32px)); } .listen-side { grid-area: 2 / 2; align-self: center; gap: 20px; }
   .moods { max-height: 560px; }
 }
+/* Your own voice on a tablet held sideways: the four lines on the left, everything else beside them. */
+@media (min-width: 900px) and (min-height: 561px) and (orientation: landscape) {
+  .ed-take { display: grid; grid-template: auto auto auto auto 1fr auto / minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px 36px; } .ed-take .stage { grid-area: 1 / 1 / 7 / 2; } .ed-take .top { grid-area: 1 / 2; } .ed-take .nudge { grid-area: 2 / 2; min-height: 92px; } .ed-take .where { grid-area: 3 / 2; } .ed-take .switches { grid-area: 4 / 2; } .ed-take .tools { grid-area: 5 / 2; align-content: center; gap: 16px; } .ed-take .dock { grid-area: 6 / 2; } .ed-take .lines { max-height: 620px; }
+}
+@media (min-width: 900px) and (max-width: 1199px) and (min-height: 561px) and (orientation: landscape) { .ed-take .style small { display: none; } .ed-take .singrow { flex-wrap: nowrap; } .ed-take .singrow .choice span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .ed-take .seg { font-size: 15px; } }
+@media (max-width: 340px) { .six { gap: 3px; } .six .style { padding-left: 0; padding-right: 0; } .six .style b { font-size: 12px; } }
 
 /* ------------------------------------------------------------ movement */
 @keyframes ghost { 0%, 100% { opacity: .16; } 50% { opacity: .5; } } @keyframes glow { 0%, 100% { background: transparent; } 50% { background: var(--dot); } }

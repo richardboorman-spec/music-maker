@@ -47,7 +47,8 @@ The line at the top always suggests a next step. The Idea button fills in a star
 
 ## Voices
 
-- **My voice.** Press Sing. Four clicks count you in, then you sing or rap over four bars while the music plays. Verse and chorus are recorded separately, and each can have words that follow along when the song plays. Then try Plain, Tuned, Trio, Robot, Giant or Mouse. The recording follows if you change the song's speed or home note.
+- **My voice.** Press Sing. Four clicks count you in, then you sing or rap over four bars while the music plays. Then try Plain, Tuned, Trio, Robot, Giant or Mouse. The recording follows if you change the song's speed or home note.
+- **A different voice in every section.** Tap Intro, either Verse, either Chorus or Ending along the top and press Sing. Each can have its own singing, its own words (they follow along when the song plays) and its own effect, and a dot marks the ones that do. Until you sing something new, verse 2 sings verse 1 again and chorus 2 sings chorus 1. The intro and ending stay quiet until you sing there. Copy brings the singing in from any other section.
 - **Sing a word.** Record one word or silly noise, then draw a tune with it.
 - **High singer, low singer, crowd, robot.** No microphone needed. Draw a tune and pick what they sing.
 - **Lines sung by real singers.** Under Extras, in the Singing drawer: "Row, row, row your boat", "Dona nobis pacem", a few single words, and a choir. Put one on any beat. It changes speed and notes to fit your song, even in the sad and spooky feelings. If you put a song with one of these online, copy the credit line from `sounds/CREDITS.md`.

@@ -1,7 +1,7 @@
 // The quiet teacher. It never blocks anything: it notices what you've made,
 // suggests the next small thing, and gives a name to what you just did.
 import { INST, LANES, MOODS, ORDER, isHomeRow } from './theory.js';
-import { hits, isNote, lasts, whole, pat, chordsOf, chordIn, progOf, EMPTY, hasChorus, blockEmpty, isTake, isTune, wordsIn } from './song.js';
+import { homeOf, ownTake, takeAt, allTakes, fxOf, saysOf, usesOf, hits, isNote, lasts, whole, pat, chordsOf, chordIn, progOf, EMPTY, hasChorus, blockEmpty, isTake, isTune, wordsIn } from './song.js';
 
 const n = (p, l) => hits(p[l]).length;
 const has = (s, ...i) => i.every(k => isNote(s[k]));
@@ -75,12 +75,17 @@ export function tuneNudge(song, block, part, at) {
   return { say: 'That’s a tune. Try humming it.', done: true };
 }
 
-export function takeNudge(song, block, part) {
-  const p = pat(block, part), words = wordsIn(p);
-  if (!p.clip) return { say: part === 'b' && block.a.clip ? 'Now the chorus. Sing it bigger than the verse.' : words ? 'Good words. Press Sing when you’re ready.' : 'Press Sing. You’ll hear four clicks, then it’s your turn.', sing: true };
-  if (part === 'b' && !block.b) return { say: 'This is your verse again. Try singing something bigger for the chorus.' };
-  if (!words) return { say: 'That’s you! Want to write the words down?', words: true, done: true };
-  if (block.fx === 'plain') return { say: 'That’s you! Try on a different voice underneath.', done: true };
+// at = which section is being sung. Every one can have its own singing, and until it does it may be borrowing.
+export function takeNudge(song, block, part, at) {
+  const p = takeAt(song, block, at, part), words = wordsIn(p), sec = song.parts[at], place = saysOf(song, at, part), home = homeOf(song, part), first = !sec || at === home, big = part === 'b' && !block.b;
+  if (!p.clip && !words && !first && !blockEmpty(block)) return { say: `Nobody’s singing in ${place} yet. Press Sing, or copy some in.`, sing: true };
+  if (!p.clip) return { say: first && part === 'b' && block.a.clip ? 'Now the chorus. Sing it bigger than the verse.' : words ? 'Good words. Press Sing when you’re ready.' : 'Press Sing. You’ll hear four clicks, then it’s your turn.', sing: true };
+  if (!ownTake(song, block, at, part)) return { say: big ? 'This is your verse again. Try singing something bigger for the chorus.' : `This is ${saysOf(song, home, part)} again. Press Sing to give ${place} its own.` };
+  const spare = song.parts.some((q, i) => !ownTake(song, block, i, usesOf(q)));
+  if (!words) return { say: spare ? 'That’s you! Write the words, or sing another section.' : 'That’s you! Want to write the words down?', words: true, done: true };
+  if (!first && sec.kind === song.parts[home].kind && p.words.join() === pat(block, part).words.join()) return { say: `That’s ${place}! Did you sing different words? Tap a line to change them.`, done: true };
+  if (fxOf(block, p) === 'plain') return { say: 'That’s you! Try on a different voice underneath.', done: true };
+  if (spare) return { say: 'Lovely. Every section can have its own singing. Tap another one along the top.', done: true };
   return { say: 'Nobody else in the world could have made this one.', done: true };
 }
 
@@ -149,7 +154,7 @@ const TESTS = {
   leap: s => tunes(s).some(p => { const r = p.flatMap(x => hits(x).map(i => parseInt(x[i], 36))), d = r.slice(1).map((v, i) => Math.abs(v - r[i])); return r.length > 5 && d.filter(x => x === 1).length > 1 && d.some(x => x > 3); }),
   sustain: s => [...tunes(s), ...both(s, 'bass')].map(whole).some(p => hits(p).some(i => lasts(p, i) >= 8)),
   staccato: s => s.blocks.some(b => b.touch === 'bouncy' && !blockEmpty(b)),
-  harmony: s => s.blocks.filter(b => isTune(b) && !blockEmpty(b)).length > 1 || s.blocks.some(b => isTake(b) && b.fx === 'trio' && !blockEmpty(b)),
+  harmony: s => s.blocks.filter(b => isTune(b) && !blockEmpty(b)).length > 1 || s.blocks.some(b => isTake(b) && allTakes(b).some(p => p.clip && fxOf(b, p) === 'trio')),
   lyrics: s => lyrics(s).some(w => w.filter(Boolean).length > 1),
   rhyme: s => lyrics(s).some(w => w.some((x, i) => w.slice(i + 1).some(y => rhymes(x, y)))),
   scat: s => s.blocks.some(b => b.say === 'doo' && b.inst !== 'word' && !blockEmpty(b)),
@@ -161,7 +166,7 @@ const TESTS = {
 const both = (s, role) => s.blocks.filter(b => b.role === role).flatMap(b => [b.a, b.b].filter(Boolean));
 const beats = (s) => both(s, 'beat');
 const tunes = s => s.blocks.filter(isTune).flatMap(b => [b.a, b.b].filter(Boolean));
-const lyrics = s => s.blocks.filter(isTake).flatMap(b => [b.a, b.b].filter(Boolean).map(p => p.words));
+const lyrics = s => s.blocks.filter(isTake).flatMap(b => allTakes(b).map(p => p.words));
 // A rough ear for rhyme: the last words end the same way, from their last vowel on.
 function rhymes(a, b) {
   const end = l => (l.toLowerCase().replace(/[^\p{L}\s]/gu, '').trim().split(/\s+/).pop() || ''), x = end(a), y = end(b);

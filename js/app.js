@@ -742,7 +742,7 @@ let taping = null; // while the microphone is open: { stop, cancel, asking }
 function micTrouble(e) {
   const no = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError'), none = e && e.name === 'NotFoundError';
   sheet(none ? 'No microphone here' : 'I can’t hear you yet', [
-    el('p', {}, none ? 'This device or browser doesn’t have a microphone Music Maker can use.' : no ? 'Music Maker needs your OK to use the microphone. If you’ve just said yes, try again. If not, allow the microphone for this page in your browser’s settings. On a child’s tablet, a grown-up may need to do it.' : 'Something else may be using the microphone. Close other apps and try again.'),
+    el('p', {}, none ? 'This device or browser doesn’t have a microphone Music Maker can use.' : no ? `Music Maker needs your OK to use the microphone. If you’ve just said yes, try again. If not, ${inApp ? 'open the device’s Settings, find Music Maker under Apps, and allow the microphone' : 'allow the microphone for this page in your browser’s settings'}. On a child’s tablet, a grown-up may need to do it.` : 'Something else may be using the microphone. Close other apps and try again.'),
     el('p', {}, 'You can always borrow a singer instead. They don’t need a microphone.'),
     el('div', { cls: 'row end' }, el('button', { cls: 'pill', onclick: closeSheet }, 'OK'), song.blocks.length < MAX_BLOCKS && el('button', { cls: 'pill strong', onclick: () => soundSheet('voice') }, 'Borrow a singer'))]);
 }

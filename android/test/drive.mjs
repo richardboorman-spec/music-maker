@@ -49,8 +49,8 @@ const install = apk => { adb('install', '-r', '-d', apk); };
 const aeroplane = on => { sh('cmd', 'connectivity', 'airplane-mode', on ? 'enable' : 'disable'); sh('svc', 'wifi', on ? 'disable' : 'enable'); sh('svc', 'data', on ? 'disable' : 'enable'); };
 const online = async () => { aeroplane(false); await until('the device is online', () => / 0% packet loss|1 received/.test(sh('ping -c 1 -W 2 8.8.8.8')) || sh('dumpsys connectivity').includes('VALIDATED'), 60000); };
 
-// Listens to what reaches the speaker.
-const EARS = `(() => { const real = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...r) { if (to instanceof AudioDestinationNode && !(to.context instanceof OfflineAudioContext)) { if (!window.__ear) { const a = window.__ear = to.context.createAnalyser(); a.fftSize = 32768; real.call(a, to); } real.call(this, window.__ear); return to; } return real.call(this, to, ...r); }; })();`;
+// Listens to what reaches the speaker. The test device's microphone opens but hears nothing, so this hums into it.
+const EARS = `(() => { AudioContext.prototype.createMediaStreamSource = function () { const o = this.createOscillator(); o.frequency.value = 220; o.start(); return o; }; const real = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...r) { if (to instanceof AudioDestinationNode && !(to.context instanceof OfflineAudioContext)) { if (!window.__ear) { const a = window.__ear = to.context.createAnalyser(); a.fftSize = 32768; real.call(a, to); } real.call(this, window.__ear); return to; } return real.call(this, to, ...r); }; })();`;
 const loud = () => page(() => { const a = window.__ear; if (!a) return 0; const x = new Float32Array(a.fftSize); a.getFloatTimeDomainData(x); return Math.max(...x.map(Math.abs)); });
 // Android 11's test device has a 2020 web viewer. Real Fire tablets have a far newer one, so this fills in the one thing it lacks.
 const FILL = `if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = function (...k) { while (this.lastChild) this.lastChild.remove(); this.append(...k); };`;
@@ -70,7 +70,7 @@ async function sing() {
   await until('it is recording', () => page(() => !!document.querySelector('button.sing.live')));
   await wait(1500); photo('singing');
   await until('it finishes by itself', () => page(() => !document.querySelector('.taping')), 40000);
-  await wait(1000); check(!/microphone/i.test(await page(() => (document.querySelector('.toast') || {}).innerText || '')), 'no complaint about the microphone');
+  await wait(1000); check(await has('Sing again'), 'it kept what it heard');
   await press('Done');
 }
 async function saveIt() {

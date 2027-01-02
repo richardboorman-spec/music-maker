@@ -40,6 +40,12 @@ export function bassIdea(song, part) {
   return steps([...at], i => String(i === 0 ? 0 : i === 8 ? one([0, 0, 2]) : one(flavour)));
 }
 
+// A drum fill goes at the end of a line, so that it lands on the start of the next one.
+export function fillIdea(taken, fills) {
+  const spots = fills.filter(([, beats]) => beats > 1).flatMap(([id, beats]) => [16, 8].map(end => [end - beats, id, beats])).filter(([k, , beats]) => Object.keys(taken).every(t => t < k || t >= k + beats));
+  const last = spots.filter(([k]) => k >= 8); return spots.length ? one(last.length ? last : spots).slice(0, 2) : null;
+}
+
 // Something daft, somewhere nothing's happening yet. Most often at the end of a line, where there's a gap to fill.
 export function extraIdea(taken, sounds) {
   const free = [...Array(16).keys()].filter(k => !(k in taken)); if (!free.length) return null; const best = free.filter(k => [6, 7, 12, 14, 15].includes(k));

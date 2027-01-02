@@ -31,7 +31,11 @@ A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Choru
 
 **Rain and other air sounds** only play where you put them. Choose the sections when you pick the sound, or tap squares on the map later.
 
-**Extras** are sound effects and short sung lines: a cheer, a bottle being opened, a cow, a drum roll. Each section has sixteen beats. Pick a sound and tap the beat it should land on. The tinted squares show how long it lasts. It plays there and nowhere else, unless you press Copy and choose where else it should go.
+**Extras** are drum fills, sound effects and short sung lines: a burst of tom-toms, a cheer, a bottle being opened, a cow. Each section has sixteen beats. Pick a sound and tap the beat it should land on. The tinted squares show how long it lasts. It plays there and nowhere else, unless you press Copy and choose where else it should go.
+
+**Drum fills.** Under Extras, in the Drums drawer: Quick fill, Tom-toms, Tumble, Stomp, Double kick, Build up and Big finish, and a stick count, a cowbell and two crashes. They keep to the song's speed and swing. While a fill plays, the song's own beat makes way, as if one drummer were playing both, and comes back straight after. A fill that ends with a section lands on the first beat of the next one, and takes the place of the drum roll and crash that lead into a chorus. Stick counts, cowbells and single crashes play along with the beat.
+
+**Rock guitars.** The Electric guitar, Garage guitar (fuzzy and raw) and Metal guitar (tight and heavy) are under Chords, the Lead guitar and Riff guitar under Tune, and the Fuzz bass under Bass. On the chord page, Chug rests the side of the hand on the strings, which is where most of the heaviness comes from.
 
 **Changing the feeling.** Press Feeling and tap as many as you like: each one starts again from Home, so they're easy to compare. If the song hasn't got at least two different chords of its own yet, the app borrows some for the taste and takes them away again afterwards.
 
@@ -77,17 +81,18 @@ There is nothing to build: these files are the app.
 | File | What it does |
 | --- | --- |
 | `js/theory.js` | Scales, chords, feelings and note names |
-| `js/synth.js` | Makes every instrument sound from scratch |
+| `js/synth.js` | Makes most of the instruments from scratch |
+| `js/guitar.js` | The electric guitars: ten real strings (`sounds/string40.mp3` and so on, where 40 is the note), and the amplifiers that make them roar |
 | `js/voice.js` | The built-in singers, and everything done to a recorded voice |
 | `js/mic.js`, `js/mic-worklet.js` | Listening to the microphone |
 | `js/clips.js` | Keeping recordings on the device |
 | `js/render.js`, `js/synth-worker.js` | Make sounds in the background so the screen stays smooth |
 | `js/engine.js` | Timing, mixing and saving sound files |
 | `js/song.js` | What a song is, saving, and share links |
-| `js/guide.js` | The suggestions and the 26 discoveries |
+| `js/guide.js` | The suggestions and the 27 discoveries |
 | `js/learn.js` | The music guide: its words, pictures and examples |
 | `js/ideas.js` | The Idea button |
-| `js/extras.js` | The list of extras. Their sounds are in `sounds`, and `sounds/CREDITS.md` says where each one came from |
+| `js/extras.js` | The list of extras, and the drum fills, written out hit by hit. Their sounds are in `sounds`, and `sounds/CREDITS.md` says where each one came from |
 | `js/art.js` | Tiles, covers and icons |
 | `js/app.js`, `js/ui.js` | The screens |
 | `sw.js` | Makes it work offline |

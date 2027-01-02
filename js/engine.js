@@ -4,7 +4,8 @@ import { LANES, INST, MOODS, STYLES, SAYS, chordVoicing, chordWide, chordThird, 
 import { impulse } from './synth.js';
 import { render } from './render.js';
 import { HEAD, TAIL, CLICK, LEAD, resample } from './voice.js';
-import { LINES, CROWDS } from './extras.js';
+import { LINES, CROWDS, FILLS, KIT, hitsIn, landsIn } from './extras.js';
+import { STRINGS, string, electric } from './guitar.js';
 import { clips } from './clips.js';
 import { PARTS, usesOf, takeAt, fxOf, pat, chordsOf, chordIn, blockEmpty, isTake, isTune, SLICES, isNote, hits, lasts, nextNote, loose, extrasIn } from './song.js';
 
@@ -28,7 +29,8 @@ function noteKey(b, m, nth = 0) {
 }
 // What a chord player has to press: the whole chord, or one low note if the sound does the rest.
 const chordNotes = (song, b, chord) => { const wide = b.shape === 'wide'; return INST[b.inst].power ? [powerRoot(song.mood, song.key, chord, wide)] : (wide ? chordWide : chordVoicing)(song.mood, song.key, chord); };
-// One note at a time, going up. A power chord has no middle, so its notes come from the lead guitar, which can put the middle back.
+// One note at a time, going up. A power chord has no middle, but picking out single notes can put the middle back.
+const as = (b, way) => ({ ...b, inst: b.inst + way });
 const rolled = (song, b, chord) => {
   const [n, ...rest] = chordNotes(song, b, chord); if (!INST[b.inst].power) return [n, ...rest, n + 12];
   const low = powerRoot(song.mood, song.key, chord) + 12; return b.shape === 'wide' ? [low, low + chordThird(song.mood, chord), low + 7, low + 12] : [low, low + 7, low + 12, low + 19];
@@ -36,12 +38,12 @@ const rolled = (song, b, chord) => {
 // Every sound a chord player needs for one chord, played in any of these ways.
 function chordKeys(song, b, chord, how) {
   const v = chordNotes(song, b, chord), power = INST[b.inst].power;
-  return [...v.map(m => noteKey(b, m)), ...(how.includes('r') ? rolled(song, b, chord).map(m => noteKey(power ? { ...b, inst: 'lead' } : b, m)) : []), ...(power && how.includes('c') ? [noteKey({ ...b, inst: 'chug' }, v[0])] : [])];
+  return [...v.map(m => noteKey(b, m)), ...(how.includes('r') ? rolled(song, b, chord).map(m => noteKey(power ? as(b, 'One') : b, m)) : []), ...(power && how.includes('c') ? [noteKey(as(b, 'Mute'), v[0])] : [])];
 }
 // When each way of playing next makes a sound, counted in steps. (What it plays is in comp.)
 const STRIKES = { long: [0], pulse: [0, 4, 8, 12], bounce: [2, 6, 10, 14], skip: [0, 3, 6, 11, 14], roll: [0, 2, 4, 6, 8, 10, 12, 14], chug: [0, 2, 4, 6, 8, 10, 12, 14] };
-// What to play for an extra: a sound just as it is, or one or more singers fitted to this song's speed and scale.
-export const extraKeys = (song, id) => (LINES[id] || CROWDS[id] ? (CROWDS[id] || [id]).map(x => `p:${x}:${song.bpm}:${song.key}:${song.mood || 'sunny'}`) : [`c:${id}`]);
+// What to play for an extra: a sound just as it is, the drums in a fill, or one or more singers fitted to this song's speed and scale.
+export const extraKeys = (song, id) => (FILLS[id] ? [...new Set(hitsIn(id).map(h => `c:${KIT[h[1]][0]}`))] : LINES[id] || CROWDS[id] ? (CROWDS[id] || [id]).map(x => `p:${x}:${song.bpm}:${song.key}:${song.mood || 'sunny'}`) : [`c:${id}`]);
 // A recording follows the song: its speed always, and its key and chords if the effect listens to them.
 function takeKey(song, b, p, part) {
   if (!p.clip) return null; const fx = fxOf(b, p);
@@ -86,12 +88,13 @@ class Rig {
     if (!c) {
       const x = this.ctx, inn = x.createGain(), pan = x.createStereoPanner(), room = x.createGain(), echo = x.createGain();
       inn.connect(pan); pan.connect(b.role === 'chords' || b.role === 'air' ? this.duck : this.sum);
-      pan.connect(room); room.connect(this.room); room.gain.value = ROOM[b.role];
+      pan.connect(room); room.connect(this.room);
       if (ECHO[b.role]) { pan.connect(echo); echo.connect(this.echo); echo.gain.value = ECHO[b.role]; }
       const nth = Math.max(0, song.blocks.filter(k => k.role === b.role).findIndex(k => k.id === b.id));
       pan.pan.value = b.role === 'chords' ? [-0.16, 0.34, -0.4][nth % 3] : b.role === 'tune' ? [0.12, -0.32, 0.4][nth % 3] : b.role === 'voice' ? [0, -0.3, 0.3][nth % 3] : 0;
-      c = { in: inn, lanes: {}, vol: -1 }; this.chains.set(b.id, c);
+      c = { in: inn, room, lanes: {}, vol: -1 }; this.chains.set(b.id, c);
     }
+    if (c.inst !== b.inst) { c.inst = b.inst; c.room.gain.value = ROOM[b.role] * (INST[b.inst].dry || 1); }
     const v = volume(b.vol) * LEVEL[b.role] * (isTake(b) ? 1.28 : 1); // you're the star
     if (v !== c.vol) {
       if (c.vol < 0) c.in.gain.value = v; else c.in.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
@@ -113,9 +116,9 @@ class Rig {
     if (dur) { g.gain.setTargetAtTime(0, time + dur, rel); s.stop(time + dur + rel * 7); }
     return { s, g };
   }
+  stand(c, lane, where) { if (!c.lanes[lane]) { const p = this.ctx.createStereoPanner(); p.pan.value = where; p.connect(c.in); c.lanes[lane] = p; } return c.lanes[lane]; }
   drum(b, song, lane, time, vel) {
-    const c = this.chain(b, song);
-    if (!c.lanes[lane]) { const p = this.ctx.createStereoPanner(); p.pan.value = LANE_PAN[lane]; p.connect(c.in); c.lanes[lane] = p; }
+    const c = this.chain(b, song); this.stand(c, lane, LANE_PAN[lane]);
     if (lane === 'tick' || lane === 'tss') { // closing the hi-hat cuts the open one short, like the real thing
       if (this.open) this.open.g.gain.setTargetAtTime(0, time, 0.012);
       this.open = null;
@@ -139,7 +142,16 @@ class Rig {
     return v;
   }
 
+  // A whole fill at once. Two snares in a row are never quite the same, so there are two recordings to take turns.
+  fill(b, song, id, time) {
+    const c = this.chain(b, song), beat = 60 / song.bpm; let n = 0;
+    return hitsIn(id).map(([at, drum, hard]) => {
+      const [f, loud, where] = KIT[drum], i = at * 4, late = Number.isInteger(i) ? swung(i, song.swing) / 4 : 0;
+      return this.voice(`c:${f}`, this.stand(c, f, where), time + (at + late) * beat, { vel: wobble(loud * hard, 0.1), rate: wobble(1.01, 0.03) * (drum === 's' && n++ % 2 ? 0.985 : 1) });
+    }).filter(Boolean);
+  }
   extra(b, song, id, time) { // singers start a breath early, so that the word lands on the beat
+    if (FILLS[id]) return this.fill(b, song, id, time);
     const keys = extraKeys(song, id), sung = keys[0][0] === 'p', from = Math.max(time - (sung ? LEAD : 0), this.ctx.currentTime);
     return keys.map(k => this.voice(k, this.chain(b, song).in, from, { vel: 1 / Math.sqrt(keys.length), skip: Math.max(0, from - time + LEAD) * sung })).filter(Boolean);
   }
@@ -147,13 +159,15 @@ class Rig {
   /* Everything that happens on one sixteenth. Returns what sounded, so the pictures can dance. */
   step(song, at, time, sps) {
     const { part, bar, i, rollIn, crash, skip, active, where, then = (bar + 1) % 4, trial } = at, out = [];
+    const busy = filling(song, at);
     const chord = trial ? trial.chord : song.mood ? chordsOf(song, part)[bar] : 0, beat = i % 4;
     for (const b of active) {
       if (b.role === 'beat') {
         const p = pat(b, part);
         for (const { id } of LANES) {
           if (p[id][i] !== 'x' || (skip && skip.id === b.id && skip.lane === id)) continue;
-          if (rollIn && id === 'crack' && i >= 8) continue;
+          if (rollIn && !busy.fill && id === 'crack' && i >= 8) continue;
+          if (id === 'boom' ? busy.feet : busy.hands) continue; // the drummer's playing a fill
           const v = id === 'boom' ? (beat ? 0.86 : 1) : FEEL[beat] * (i === 0 ? 1 : 0.95);
           this.drum(b, song, id, time, wobble(v, 0.12)); out.push([b.id, id]);
         }
@@ -175,8 +189,8 @@ class Rig {
       }
     }
     const kit = (rollIn || crash) && song.blocks.find(b => b.role === 'beat' && !b.mute);
-    if (kit && rollIn && ROLL[i]) this.drum(kit, song, 'crack', time, ROLL[i]);
-    if (kit && crash) this.voice('crash', this.chain(kit, song).in, time, { vel: 0.8 });
+    if (kit && rollIn && !busy.fill && ROLL[i]) this.drum(kit, song, 'crack', time, ROLL[i]);
+    if (kit && crash && !busy.landed) this.voice('crash', this.chain(kit, song).in, time, { vel: 0.8 });
     return out;
   }
 
@@ -193,11 +207,11 @@ class Rig {
     if (how === 'roll') {
       if (i % 2) return false;
       const up = rolled(song, b, chord), path = [0, 1, 2, 3, 2, 1, 2, 1], m = up[Math.min(path[i / 2], up.length - 1)];
-      this.note(power ? { ...b, inst: 'lead' } : b, song, m, time, (INST[b.inst].sustain ? 2.2 : 4) * sps, wobble(i === 0 ? 1 : 0.8, 0.12) * 0.85); return true;
+      this.note(power ? as(b, 'One') : b, song, m, time, (INST[b.inst].sustain ? 2.2 : 4) * sps, wobble(i === 0 ? 1 : 0.8, 0.12) * 0.85); return true;
     }
     if (how === 'chug') {
       if (i % 2) return false; const lean = i % 6 === 0; // 3 + 3 + 2: what makes it push
-      if (power && !lean) { this.note({ ...b, inst: 'chug' }, song, v[0], time, 1.7 * sps, wobble(i % 4 ? 0.74 : 0.84, 0.1)); return true; }
+      if (power && !lean) { this.note(as(b, 'Mute'), song, v[0], time, 1.7 * sps, wobble(i % 4 ? 0.74 : 0.84, 0.1)); return true; }
       return all(lean ? 1.8 : 1.1, i === 0 ? 1 : lean ? 0.88 : 0.66);
     }
     return false;
@@ -232,6 +246,21 @@ class Rig {
       this.tapes.set(b.id, { s, g, key, clip: p.clip, zero: t - pos * sps, slide: p.slide });
     }
   }
+}
+
+/* Is there a drum fill going on right now? While there is, the song's own beat makes way for it, as if one drummer were
+   playing both. A fill near the end of a section carries on into the next one, or round to the start if it's going round. */
+function filling(song, { idx, where, bar, i, active }) {
+  const now = bar * 4 + i / 4, out = { hands: false, feet: false, fill: false, landed: false };
+  for (const b of song.blocks) if (b.role === 'extra' && !b.mute) for (const [s, late] of [[where, 0], [idx < 0 ? where : where - 1, 16]]) {
+    if (!b.a[s] || !(late && idx >= 0 ? !song.parts[s].off.includes(b.id) : active.includes(b))) continue;
+    for (const [k, id] of Object.entries(b.a[s])) {
+      const F = FILLS[id], t = now + late - k; if (!F || t < 0 || t > F.beats) continue;
+      if (t === F.beats) { if (landsIn(id)) out.landed = true; continue; }
+      if (F.hands) { out.hands = out.fill = true; if (F.feet) out.feet = true; }
+    }
+  }
+  return out;
 }
 
 // How long a note sounds, in steps: as long as it's written. The very shortest ring a touch longer if there's room.
@@ -302,7 +331,7 @@ class Bank {
     try {
       this.worker = new Worker(new URL('./synth-worker.js', import.meta.url), { type: 'module' });
       this.worker.onmessage = e => this.done(e.data);
-      this.worker.onerror = () => { this.worker = null; [...this.waiting.keys()].forEach(k => this.ask(k)); };
+      this.worker.onerror = () => { this.worker = null; this.strung = null; [...this.waiting.keys()].forEach(k => this.ask(k)); };
     } catch { this.worker = null; }
   }
   get(k) { return this.map.get(k); }
@@ -335,18 +364,24 @@ class Bank {
       const f = await file(this.ctx, LINES[key.split(':')[1]].file).catch(() => null); if (!f) return this.done({ key });
       return this.send(key, Int16Array.from(resample(f.data, f.rate), v => Math.max(-1, Math.min(1, v)) * 32767));
     }
+    if (electric(key)) { await this.restring(); return this.send(key); }
     const clip = key[1] === ':' && 'tw'.includes(key[0]) ? await clips.get(key.split(':')[1]) : undefined; this.send(key, clip);
+  }
+  // The guitars need real strings to play on. They're fetched once, the first time anyone picks one up.
+  restring() {
+    if (!this.strung) this.strung = Promise.all(STRINGS.map(n => file(this.ctx, `string${n}`).then(({ data, rate }) => { if (this.worker) this.worker.postMessage({ string: [n, data, rate] }); else string(n, data, rate); }))).catch(() => { this.strung = null; });
+    return this.strung;
   }
   send(key, clip) {
     if (this.worker) this.worker.postMessage({ key, clip }); else { this.queue.push({ key, clip }); if (this.queue.length === 1) this.grind(); }
   }
   grind() { setTimeout(() => { const j = this.queue[0]; if (!j) return; if (!this.map.has(j.key)) this.done({ key: j.key, ...render(j.key, j.clip) }); this.queue.shift(); if (this.queue.length) this.grind(); }, 0); }
-  done({ key, data, rate }) {
+  done({ key, data, right, rate }) {
     if (!data) { const w = this.waiting.get(key); if (w) { this.waiting.delete(key); w.resolve(); } return; } // a recording that isn't on this device
-    const b = this.ctx.createBuffer(1, data.length, rate); b.copyToChannel(data, 0);
-    this.map.set(key, b); this.size += data.length;
+    const b = this.ctx.createBuffer(right ? 2 : 1, data.length, rate); b.copyToChannel(data, 0); if (right) b.copyToChannel(right, 1);
+    this.map.set(key, b); this.size += data.length * b.numberOfChannels;
     const w = this.waiting.get(key); if (w) { this.waiting.delete(key); w.resolve(); }
-    for (const [k, v] of this.map) { if (this.size < 2.4e7) break; if (!this.keep.has(k)) { this.map.delete(k); this.size -= v.length; } }
+    for (const [k, v] of this.map) { if (this.size < 2.4e7) break; if (!this.keep.has(k)) { this.map.delete(k); this.size -= v.length * v.numberOfChannels; } }
   }
 }
 

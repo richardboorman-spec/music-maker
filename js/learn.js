@@ -1,6 +1,7 @@
 // The music guide: for grown-ups who want to know why it works. The pictures are the app's own, and every
 // example is a real little song, played by the same band as everything else, so it all works without internet.
 import { LANES, ROLES, ORDER, INST, MOODS, MOOD_ORDER, STYLES, chordName, tuneNote, tuneName, bassNote, tempoWord } from './theory.js';
+import { EXTRAS } from './extras.js';
 import { PARTS, EMPTY, tidy, whole, hits, lasts, plays, usesOf } from './song.js';
 import { SHAPE, LANE_ICON, ICON, ringShape, tileArt, picture, styleIcon } from './art.js';
 import { el, icon, pop } from './ui.js';
@@ -286,7 +287,7 @@ export const TOPICS = [
     art: () => picture('word'),
     lede: 'The app uses everyday names. If you want to look something up, or talk to a music teacher, these are the words to use.',
     body: () => { const chord = (deg, means) => [grand(`<path d="M22 100V${f(74 - spot(deg) * 10)}a28 28 0 0 1 56 0V100Z"/>`), `c${spot(deg)} filled`, named(deg), means], style = (k, means) => STYLES[k] && [styleIcon(k), 'ink', STYLES[k].name, means]; return [
-      part('Drums', [], list(LANES.map(l => [LANE_ICON[l.id], 'ink', l.name, l.real[0].toUpperCase() + l.real.slice(1)])), true),
+      part('Drums', [], list([...LANES.map(l => [LANE_ICON[l.id], 'ink', l.name, l.real[0].toUpperCase() + l.real.slice(1)]), [picture('round'), 'extra', EXTRAS.round.name, 'A drum fill']]), true),
       part('Chords', [], list([chord(0, 'The tonic, or I'), chord(3, 'The subdominant, or IV'), chord(4, 'The dominant, or V'), chord(5, 'The relative minor, or vi'), style('long', 'Held chords'), style('bounce', 'Offbeat chords'), style('skip', 'Syncopated chords'), style('roll', 'An arpeggio')]), true),
       part('Notes', [], list([[SHAPE.tune, 'tune', ROLES.tune.name, 'Melody'], [ICON.tweak, 'ink', '5, always friendly', 'The pentatonic scale'], [ICON.tweak, 'ink', '7, more colours', 'The full seven-note scale'], [ICON.tweak, 'ink', 'Smooth', 'Legato'], [ICON.tweak, 'ink', 'Bouncy', 'Staccato']]), true),
       part('The whole song', [], list([[ICON.heart, 'ink', 'Feeling', 'Key and scale. Some scales are also called modes.'], [ICON.speed, 'ink', 'Speed', 'Tempo'], [ICON.swap, 'ink', 'In and out', 'Arrangement'], [SHAPE.air, 'air', ROLES.air.name, 'Ambience'], [SHAPE.extra, 'extra', ROLES.extra.name, 'Samples']]), true),

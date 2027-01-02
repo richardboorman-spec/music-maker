@@ -6,7 +6,7 @@ import { render } from './render.js';
 import { HEAD, TAIL, CLICK, LEAD, resample } from './voice.js';
 import { LINES, CROWDS } from './extras.js';
 import { clips } from './clips.js';
-import { PARTS, usesOf, takeAt, fxOf, pat, chordsOf, chordIn, blockEmpty, isTake, isTune, SLICES, isNote, hits, lasts, nextNote, loose, extrasIn } from './song.js';
+import { PARTS, usesOf, takeAt, fxOf, pat, chordsOf, chordIn, blockEmpty, restsIn, versions, isTake, isTune, SLICES, isNote, hits, lasts, nextNote, loose, extrasIn } from './song.js';
 
 const ROOM = { beat: 0.07, chords: 0.26, bass: 0.03, tune: 0.3, voice: 0.2, air: 0.04, extra: 0.1 };
 const ECHO = { tune: 0.14, voice: 0.09 };
@@ -206,7 +206,7 @@ class Rig {
   land(song, active, time, sps) {
     if (!song.mood) return;
     for (const b of active) {
-      if (blockEmpty(b)) continue;
+      if (blockEmpty(b) || ((b.c || b.d) && restsIn(song, b, 'd'))) continue; // nothing of theirs to finish
       if (b.role === 'chords') chordNotes(song, b, 0).forEach((m, k) => this.note(b, song, m, time + k * 0.03, 14 * sps, INST[b.inst].power ? 0.95 : 0.6));
       if (b.role === 'bass') this.note(b, song, bassNote(song.mood, song.key, 0, 0), time, 14 * sps, 0.9);
       if (isTune(b)) this.note(b, song, tuneNote(song.mood, song.key, b.scale, b.scale), time, 14 * sps, 0.7);
@@ -267,12 +267,12 @@ export function keysFor(song) {
     else if (b.role === 'extra') Object.values(b.a).forEach(q => Object.values(q).forEach(id => extraKeys(song, id).forEach(x => k.add(x))));
     else if (isTake(b)) [...song.parts.map((p, i) => [takeAt(song, b, i, usesOf(p)), usesOf(p)]), [pat(b, 'a'), 'a'], [pat(b, 'b'), 'b']].forEach(([p, part]) => { const t = takeKey(song, b, p, part); if (t) k.add(t); });
     else if (song.mood) {
-      const chords = new Set([...chordsOf(song, 'a'), ...chordsOf(song, 'b'), 0]);
-      if (b.role === 'chords') chords.forEach(c => chordKeys(song, b, c, `${b.a}${b.b || ''}`).forEach(x => k.add(x)));
+      const chords = new Set(['a', 'b', 'c', 'd'].flatMap(p => chordsOf(song, p)).concat(0));
+      if (b.role === 'chords') chords.forEach(c => chordKeys(song, b, c, versions(b).join('')).forEach(x => k.add(x)));
       if (b.role === 'bass') chords.forEach(c => [0, 1, 2, 3, 4].forEach(r => k.add(noteKey(b, bassNote(song.mood, song.key, c, r)))));
       if (isTune(b)) {
         const note = (r, nth) => k.add(noteKey(b, tuneNote(song.mood, song.key, b.scale, r), nth));
-        if (b.role === 'voice') for (const p of [b.a, b.b]) if (p) for (const bar of p) hits(bar).forEach((i, nth) => note(parseInt(bar[i], 36), nth)); // what's needed first, first
+        if (b.role === 'voice') for (const p of versions(b)) for (const bar of p) hits(bar).forEach((i, nth) => note(parseInt(bar[i], 36), nth)); // what's needed first, first
         for (let nth = 0; nth < (b.role === 'voice' ? SAYS[b.say].say.length : 1); nth++) for (let r = 0; r < 11; r++) note(r, nth);
       }
     }
@@ -404,7 +404,7 @@ export class Engine {
     });
   }
   // Get every chord this player could be asked for ready in the background, so that each tap is heard at once.
-  ready(b) { const s = this.getSong(); if (this.ctx && s && s.mood) this.bank.want(MOODS[s.mood].chords.flatMap((c, i) => chordKeys(s, b, i, `${b.a}${b.b || ''}`))); }
+  ready(b) { const s = this.getSong(); if (this.ctx && s && s.mood) this.bank.want(MOODS[s.mood].chords.flatMap((c, i) => chordKeys(s, b, i, versions(b).join('')))); }
   stop() { this.playing = false; this.token = null; this.take = null; this.quiet(); }
   click(t, loud) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = CLICK; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + 0.002); g.gain.setTargetAtTime(0, t + 0.006, 0.012); o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.12); }
   quiet() {

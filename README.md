@@ -24,10 +24,12 @@ A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Choru
 2. **Chords.** Pick a feeling, which sets the key, the chords on offer and the colours. The piano starts silent, with four empty boxes. Fill each box with a chord, then choose how that box is played: Long, Pulse, Bounce, Skip, Roll or Chug. Only the boxes you've filled play, so you build it up one at a time. "Same in every box" copies one rhythm to the rest. While the music plays, a chord or rhythm is heard the moment you tap it.
 3. **Bass, tune, voice, air, extras.** Up to ten players. Tunes are made one bar at a time: bar 1 goes round by itself until you like it, then a button takes you to bar 2. **All 4** plays the whole tune. Tap a bar there to go back into it.
 4. **Chorus.** It copies the verse until you change something. The verse stays as it was.
-5. **The rest.** The app decides who rests in the intro and ending. Change any of it with In and out.
+5. **Intro and ending.** They copy the verse too, until you tap one of their squares and make something different. The app decides who rests there. Change any of it with In and out.
 6. **Save** and give it a name. Share it as a link that others can remix, or as a sound file.
 
 **Who plays where.** Above the map, press **In and out** and every square becomes a switch: tap to take that player out of that section, tap again to put them back. Only the square you tap changes, and it stays the way you left it. In the usual **Make it** view, a small plus is a player having a rest. Tap it to bring them in. "Where it plays", under More, does the same for one player.
+
+**Different music for the intro and ending.** Tap any square under Intro or Ending, or tap Intro or Ending along the top of an instrument. The beat, chords, bass, tune and singers can each have their own there, just like the chorus. Changing them never changes the verse. If a player was resting, making something for it brings it in. Under More, "Go back to the verse version" undoes it all, and "Copy the chorus into the ending" (or any other part that's different) gives you another place to start from.
 
 **Rain and other air sounds** only play where you put them. Choose the sections when you pick the sound, or tap squares on the map later.
 
@@ -37,7 +39,7 @@ A new song opens as a map of the whole thing: Intro, Verse, Chorus, Verse, Choru
 
 **Telling chords apart.** New chords are spread out, with their own root at the bottom, so each one sounds clearly different. Songs made before this keep the closer sound they were made with. To swap, open the chord page, press More and choose Spread out or Close together.
 
-**Copying.** Copy a bar (tunes, bass and singers) and Copy (chord boxes) are always there. Each opens a list of every bar you could copy, from this part and from the other one. Copy as often as you like.
+**Copying.** Copy a bar (tunes, bass and singers) and Copy (chord boxes) are always there. Each opens a list of every bar you could copy, from this part and from any other part that's different. Copy as often as you like.
 
 **Where am I?** The strip across the top of every instrument shows the whole song, with the part you're changing lit up. The small wheels are the beat, one for each bar, and the one you're hearing spins. Tap a wheel to hear from that bar.
 

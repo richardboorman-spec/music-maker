@@ -11,6 +11,8 @@ import { listen } from './mic.js';
 import { SHAPE, LANE_ICON, ICON, ringShape, tileArt, miniWheel, cover, picture, styleIcon, voiceIcon } from './art.js';
 import { TOPICS, BOOK, learnShelf, learnTopic } from './learn.js';
 import { el, icon, pop, calm, sheet, closeSheet, sheetOpen, confirmSheet, toast, slider, choice, paintable, hold, buzz, HOLD, menu, menuOpen, closeMenu } from './ui.js';
+import { FILLS } from './extras.js';
+import { fillIdea } from './ideas.js';
 
 const root = document.getElementById('app');
 let song = null, preview = null, part = 'a', spot = 0, view = { name: 'home' }, undo = [], live = {}, fine = false, guest = false;
@@ -38,7 +40,7 @@ function goBack() {
 }
 // Discoveries borrow the nudge's space for a few seconds, one at a time, and only when
 // they're about what's on screen. They never cover a button, or an instruction someone still needs.
-const ABOUT = { beat: ['downbeat', 'backbeat', 'four', 'synco'], chords: ['major', 'minor', 'prog', 'cadence', 'arp', 'power'], bass: ['pocket', 'octave', 'staccato', 'sustain'], tune: ['motif', 'leap', 'staccato', 'sustain', 'harmony'], voice: ['lyrics', 'rhyme', 'scat', 'overdub', 'harmony', 'motif', 'leap', 'sustain'] };
+const ABOUT = { beat: ['downbeat', 'backbeat', 'four', 'synco'], chords: ['major', 'minor', 'prog', 'cadence', 'arp', 'power'], bass: ['pocket', 'octave', 'staccato', 'sustain'], tune: ['motif', 'leap', 'staccato', 'sustain', 'harmony'], voice: ['lyrics', 'rhyme', 'scat', 'overdub', 'harmony', 'motif', 'leap', 'sustain'], extra: ['fill'] };
 let finding = null, looking = 0, settled = false; const deeds = new Set();
 function discover(...ids) { ids.forEach(i => deeds.add(i)); clearTimeout(looking); looking = setTimeout(lookForFinds, 1100); }
 function lookForFinds() {
@@ -433,7 +435,7 @@ function idea(b) {
   change(s => {
     if (b.role === 'beat') { const p = beatIdea(); if (part === 'b') b.b = p; else b.a = p; }
     if (b.role === 'chords') { if (s.blocks.filter(x => x.role === 'chords').length < 2 || progOf(s, part).includes('.')) s.prog[part] = chordIdea(s); b[part] = rhythmIdea(INST[b.inst].power); }
-    if (b.role === 'extra') { const x = extraIdea(extrasIn(b, spot), SETS[drawer].of); if (x) { b.a[spot] = { ...extrasIn(b, spot), [x[0]]: x[1] }; delete s.parts[spot].set[b.id]; hearBar(x[0] >> 2); } }
+    if (b.role === 'extra') { const taken = extrasIn(b, spot), x = drawer === 'drums' ? fillIdea(taken, SETS.drums.of.filter(id => FILLS[id] && FILLS[id].hands).map(id => [id, FILLS[id].beats])) : extraIdea(taken, SETS[drawer].of); if (x) { b.a[spot] = { ...extrasIn(b, spot), [x[0]]: x[1] }; delete s.parts[spot].set[b.id]; hearBar(x[0] >> 2); } }
     if (b.role === 'bass') { b[part] = ring(bassIdea(s, part)); }
     if (isTune(b)) { // one bar at a time, so nothing you've already made is lost
       const now = pat(b, part), start = hits(now[0]).map(i => [i, parseInt(now[0][i], 36)]), p = tuneIdea(s, b, part, tuneBar && tuneBar < ALL ? start : null);
@@ -908,7 +910,7 @@ function extraEditor(stage, tools, nudge, switches, turn) {
       if (s.dataset.id !== (id || '')) { s.dataset.id = id || ''; s.replaceChildren(...(id ? [el('span', { html: picture(id) }), el('small', {}, EXTRAS[id].name)] : [el('em', {}, k % 4 + 1)])); }
     });
     const n = Object.keys(q).length;
-    setNudge(nudge, { say: !n && drawer === 'sing' ? 'Real singers! They fit themselves to your song. Pick a line, then tap a square.' : !n ? `Pick a sound, then tap a square. It will only play here, in the ${name()}.` : n > 6 ? 'That’s a lot going on! One or two in the right place is funnier.' : `Only in the ${name()}. Tap a square again to take it out.`, done: n > 0 });
+    setNudge(nudge, { say: !n && drawer === 'sing' ? 'Real singers! They fit themselves to your song. Pick a line, then tap a square.' : !n && drawer === 'drums' ? 'Fills lead into what comes next. Pick one, then tap the first square of the bottom row.' : !n ? `Pick a sound, then tap a square. It will only play here, in the ${name()}.` : n > 6 ? 'That’s a lot going on! One or two in the right place is funnier.' : `Only in the ${name()}. Tap a square again to take it out.`, done: n > 0 });
   };
 }
 // Extras never spread by themselves, so here's how to have the same ones somewhere else.

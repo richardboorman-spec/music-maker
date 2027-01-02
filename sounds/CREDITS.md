@@ -1,6 +1,6 @@
 # Where the sounds came from
 
-Everything in this folder is free to use, share and change, including in songs that are sold. Only the real singing asks for something back: a credit. Only the real singing asks for something back: a credit. Only the real singing asks for something back: a credit.
+Everything in this folder is free to use, share and change, including in songs that are sold. Only the real singing asks for something back: a credit.
 
 ## Real singing
 
@@ -66,6 +66,23 @@ collections: [ESC-50](https://github.com/karolpiczak/ESC-50), using only the cli
 | `scratch` | Scratch | hello_flowers | https://freesound.org/people/hello_flowers/sounds/28681/ | Sonic Pi |
 | `rewind` | Rewind | TasmanianPower | https://freesound.org/people/TasmanianPower/sounds/162493/ | Sonic Pi |
 | `whoosh` | Whoosh | hullum | https://freesound.org/people/hullum/sounds/415580/ | Sonic Pi |
+
+## Electric guitar strings
+
+`string40` to `string82` (the number is the note, as a piano key number) are from
+[FSBS Electric Guitar Direct](https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html) by the FreePats project:
+a Fender electric guitar plugged straight into a computer. Creative Commons Zero. One note each was trimmed and evened out. The amplifiers are made by the app.
+
+## Rock drums
+
+These are for the drum fills. All Creative Commons Zero. The close and overhead microphones were mixed together, and some drums were tuned a little higher.
+
+| File | In the app | Made from | Found in |
+| --- | --- | --- | --- |
+| `dkick`, `dsnare`, `dstick` | kick drum, snare drum, sticks | 24 inch kick, 14 inch snare | [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums) by Karoryfer Samples |
+| `dtom1`, `dtom2`, `dtom3` | high, middle and floor tom | 14, 15 and 18 inch toms | Big Rusty Drums |
+| `dcrash`, `dchina` | Crash, Trash crash | 17 inch crash, 18 inch china | Big Rusty Drums |
+| `dbell` | Cowbell | Neotone, https://freesound.org/people/Neotone/sounds/75338/ | Sonic Pi |
 
 ## Made for Music Maker
 

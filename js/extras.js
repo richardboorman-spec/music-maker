@@ -4,8 +4,9 @@ export const SETS = {
   people:  { name: 'People',  of: ['cheer', 'clap', 'laugh', 'evil', 'sip', 'sneeze', 'snore', 'burp'] },
   animals: { name: 'Animals', of: ['dog', 'cat', 'rooster', 'cow', 'pig', 'crow'] },
   things:  { name: 'Things',  of: ['cork', 'can', 'pour', 'smash', 'knock', 'creak', 'bell', 'alarm', 'horn', 'siren', 'till', 'flush', 'splash', 'thunder', 'bang'] },
+  drums:   { name: 'Drums',   of: ['quick', 'round', 'tumble', 'stomp', 'gallop', 'build', 'finish', 'count', 'bellbeat', 'crash', 'china', 'roll'] },
   sing:    { name: 'Singing', of: ['row', 'gently', 'merrily', 'life', 'allrow', 'allmerry', 'dona', 'run', 'oar', 'merry', 'stream', 'dream'] },
-  stage:   { name: 'Stage',   of: ['badum', 'roll', 'airhorn', 'scratch', 'rewind', 'tada', 'womp', 'boing', 'whistle', 'laser', 'sparkle', 'whoosh'] },
+  stage:   { name: 'Stage',   of: ['badum', 'airhorn', 'scratch', 'rewind', 'tada', 'womp', 'boing', 'whistle', 'laser', 'sparkle', 'whoosh'] },
 };
 // name, and how many seconds it lasts
 export const EXTRAS = Object.fromEntries([
@@ -18,9 +19,40 @@ export const EXTRAS = Object.fromEntries([
   ['row', 'Row, row', 3], ['gently', 'Gently down', 3], ['merrily', 'Merrily x 4', 3], ['life', 'But a dream', 3], ['allrow', 'All: Row', 3], ['allmerry', 'All: Merrily', 3], ['dona', 'Dona nobis', 4], ['run', 'Up and down', 2],
   ['oar', 'Row!', 1], ['merry', 'Merrily!', 1], ['stream', 'Stream…', 1], ['dream', 'Dream…', 1],
 ].map(([id, name, sec]) => [id, { name, sec }]));
+/* Drum fills: a drummer's way of saying that something new is coming. They're played live on a real rock kit, so they keep
+   to the song's speed and its swing. beats = how long they last, per = how many steps to a beat. A letter is a drum (see KIT),
+   big if it's hit hard, and letters side by side are hit together. What comes after the | lands on the beat after the fill.
+   hands, feet = the drummer needs them, so the song's own beat leaves them free. */
+export const FILLS = {
+  quick:    { name: 'Quick fill',    beats: 1, per: 4, hands: true, play: 'S h m F | CK' },
+  round:    { name: 'Tom-toms',      beats: 4, per: 4, hands: true, play: 'S s s S  H h h H  M m m M  F f F F | CK' },
+  tumble:   { name: 'Tumble',        beats: 4, per: 3, hands: true, feet: true, play: 'S h K  S h K  M f K  M f K | CK' },
+  stomp:    { name: 'Stomp',         beats: 4, per: 2, hands: true, feet: true, play: 'KF KF  S KF  KF KF  S S | CK' },
+  gallop:   { name: 'Double kick',   beats: 4, per: 4, hands: true, feet: true, play: 'CK k k k  SK k k k  K k k k  SK k SK SK | XK' },
+  build:    { name: 'Build up',      beats: 4, per: 4, hands: true, grow: true, play: 'SF - SF -  SF - SF -  S s S s  SF S SF SF | CK' },
+  finish:   { name: 'Big finish',    beats: 4, per: 4, hands: true, feet: true, play: 'CK f s f  XK f s f  CF SF CF SF  F f F f | CXK' },
+  count:    { name: '1, 2, 3, 4!',   beats: 4, per: 1, play: 'T T T T' },
+  bellbeat: { name: 'Cowbell',       beats: 4, per: 2, play: 'B b B b B b B b' },
+  crash:    { name: 'Crash',         beats: 1, per: 1, play: 'C' },
+  china:    { name: 'Trash crash',   beats: 1, per: 1, play: 'X' },
+};
+for (const id of Object.keys(FILLS)) EXTRAS[id] = { name: FILLS[id].name };
+// Each drum: its file, how loud, and where it stands, from left (-1) to right (1).
+export const KIT = { k: ['dkick', 1, 0], s: ['dsnare', 0.9, 0.04], h: ['dtom1', 0.95, -0.4], m: ['dtom2', 0.95, 0.02], f: ['dtom3', 1, 0.42], c: ['dcrash', 0.62, -0.3], x: ['dchina', 0.5, 0.45], t: ['dstick', 0.6, 0.15], b: ['dbell', 0.4, 0.25] };
+// Every hit in a fill: [when, in beats; which drum; how hard].
+const written = new Map();
+export function hitsIn(id) {
+  if (!written.has(id)) {
+    const { play, per, beats, grow } = FILLS[id], [run, land] = play.split('|').map(p => p.trim().split(/\s+/)), at = (word, beat, more = 1) => [...word].filter(c => c !== '-').map(c => [beat, c.toLowerCase(), (c === c.toLowerCase() ? 0.58 : 1) * more]);
+    written.set(id, [...run.flatMap((w, i) => at(w, i / per, grow ? 0.45 + 0.55 * i / (run.length - 1) : 1)), ...(land ? at(land[0], beats) : [])]);
+  }
+  return written.get(id);
+}
+export const landsIn = id => hitsIn(id).some(([beat]) => beat === FILLS[id].beats);
 export const setOf = id => Object.keys(SETS).find(k => SETS[k].of.includes(id));
 // How many of the sixteen beats it takes up, at this speed.
 export function beatsLong(id, bpm) {
+  if (FILLS[id]) return FILLS[id].beats;
   const l = LINES[CROWDS[id] ? CROWDS[id][0] : id]; if (!l) return Math.max(1, Math.ceil(EXTRAS[id].sec * bpm / 60 - 0.35));
   const [s, b] = l.at[l.at.length - 1]; return Math.max(1, Math.ceil(b + (l.end - s) * bpm / 60 - 0.35)); // singers keep to the beat, whatever the speed
 }

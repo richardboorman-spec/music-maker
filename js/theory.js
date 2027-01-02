@@ -10,12 +10,12 @@ export const LANES = [
 
 export const ROLES = {
   beat:   { name: 'Beat',   line: 'What makes you move',   insts: ['band', 'rock', 'boombox', 'dusty', 'kitchen', 'mouth'] },
-  chords: { name: 'Chords', line: 'What makes you feel',   insts: ['piano', 'softkeys', 'guitar', 'crunch', 'organ', 'strings', 'choir'] },
-  bass:   { name: 'Bass',   line: 'What holds it together', insts: ['deep', 'growl', 'upright', 'rubber'] },
-  tune:   { name: 'Tune',   line: 'What gets stuck in your head', insts: ['musicbox', 'marimba', 'flute', 'synth', 'lead', 'organ', 'piano', 'guitar', 'choir'] },
+  chords: { name: 'Chords', line: 'What makes you feel',   insts: ['piano', 'softkeys', 'guitar', 'crunch', 'garage', 'metal', 'organ', 'strings', 'choir'] },
+  bass:   { name: 'Bass',   line: 'What holds it together', insts: ['deep', 'growl', 'fuzz', 'upright', 'rubber'] },
+  tune:   { name: 'Tune',   line: 'What gets stuck in your head', insts: ['musicbox', 'marimba', 'flute', 'synth', 'lead', 'riff', 'organ', 'piano', 'guitar', 'choir'] },
   voice:  { name: 'Voice',  line: 'The part only you can add', insts: ['me', 'word', 'high', 'low', 'crowd', 'bot'] },
   air:    { name: 'Air',    line: 'Where the song lives',  insts: ['rain', 'waves', 'crackle', 'night', 'birds'] },
-  extra:  { name: 'Extras', line: 'Cheers, animals, singing: just where you want them', insts: ['extras'] },
+  extra:  { name: 'Extras', line: 'Drum fills, cheers, cows: just where you want them', insts: ['extras'] },
 };
 export const ORDER = ['beat', 'chords', 'bass', 'tune', 'voice', 'air', 'extra'];
 
@@ -29,14 +29,16 @@ export const INST = {
   piano:    { name: 'Piano',      sustain: false },
   softkeys: { name: 'Soft keys',  sustain: false },
   guitar:   { name: 'Guitar',     sustain: false },
-  // power = it plays a rock guitarist's chord: only the root and the fifth, all in one sound
-  crunch:   { name: 'Electric guitar', sustain: true, power: true },
-  chug:     { name: 'Muted guitar', sustain: true },
+  // power = it plays a rock guitarist's chord: only the root and the fifth, all in one sound. dry = how much of the room you hear around it
+  crunch:   { name: 'Electric guitar', sustain: true, power: true, dry: 0.7 },
+  garage:   { name: 'Garage guitar', sustain: true, power: true, dry: 0.8 },
+  metal:    { name: 'Metal guitar', sustain: true, power: true, dry: 0.45 },
   organ:    { name: 'Rock organ', sustain: true },
   strings:  { name: 'Strings',    sustain: true },
   choir:    { name: 'Choir',      sustain: true },
   deep:     { name: 'Deep bass',  sustain: true },
   growl:    { name: 'Rock bass',  sustain: true },
+  fuzz:     { name: 'Fuzz bass',  sustain: true },
   upright:  { name: 'Double bass', sustain: false },
   rubber:   { name: 'Rubber bass', sustain: true },
   musicbox: { name: 'Music box',  sustain: false, up: 12 },
@@ -44,6 +46,7 @@ export const INST = {
   flute:    { name: 'Flute',      sustain: true, up: 12 },
   synth:    { name: 'Synth',      sustain: true },
   lead:     { name: 'Lead guitar', sustain: true },
+  riff:     { name: 'Riff guitar', sustain: true, up: -12, dry: 0.5 },
   me:       { name: 'My voice',    line: 'Sing or rap along with your song' },
   word:     { name: 'Sing a word', line: 'Record one word, then play it as a tune', sustain: true },
   high:     { name: 'High singer', sustain: true },
@@ -57,6 +60,8 @@ export const INST = {
   birds:    { name: 'Birds' },
   extras:   { name: 'Extras' },
 };
+// The two other things a power chord player does: one note at a time (One), and with a hand resting on the strings (Mute).
+for (const id of Object.keys(INST)) if (INST[id].power) INST[`${id}One`] = INST[`${id}Mute`] = { ...INST[id], power: false };
 
 // What singers can sing. They work through the list, starting again every bar.
 export const SAYS = {

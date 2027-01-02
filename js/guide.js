@@ -1,5 +1,6 @@
 // The quiet teacher. It never blocks anything: it notices what you've made,
 // suggests the next small thing, and gives a name to what you just did.
+import { FILLS } from './extras.js';
 import { INST, LANES, MOODS, ORDER, isHomeRow } from './theory.js';
 import { homeOf, ownTake, takeAt, allTakes, fxOf, saysOf, usesOf, hits, isNote, lasts, whole, pat, chordsOf, chordIn, progOf, EMPTY, hasChorus, blockEmpty, isTake, isTune, wordsIn } from './song.js';
 
@@ -133,6 +134,7 @@ export const DISCOVERIES = [
   ['rhyme',     'Rhyme',      'Words that end alike. Your ear hears the first and waits for the second.'],
   ['scat',      'Scat singing', 'Singing sounds instead of words. Jazz singers make them up as they go.'],
   ['overdub',   'Overdub',    'Recording a new layer over what’s already there. That’s how one person becomes a band.'],
+  ['fill',      'Drum fill',  'A little burst of drums at the end of a line. It tells everyone that something new is coming.'],
   ['form',      'Verse and chorus', 'The verse tells the story. The chorus is the bit everyone sings.'],
   ['dynamics',  'Dynamics',   'Start small so there’s somewhere to grow.'],
 ].map(([id, word, about]) => ({ id, word, about }));
@@ -159,9 +161,10 @@ const TESTS = {
   rhyme: s => lyrics(s).some(w => w.some((x, i) => w.slice(i + 1).some(y => rhymes(x, y)))),
   scat: s => s.blocks.some(b => b.say === 'doo' && b.inst !== 'word' && !blockEmpty(b)),
   overdub: s => s.blocks.filter(b => isTake(b) && !blockEmpty(b)).length > 1,
+  fill: s => s.blocks.some(b => b.role === 'extra' && Object.values(b.a).some(q => Object.entries(q).some(([k, id]) => FILLS[id] && FILLS[id].hands && (+k + FILLS[id].beats) % 4 === 0))),
   form: s => s.parts.some(p => p.kind === 'verse') && s.parts.some(p => p.kind === 'chorus') && hasChorus(s),
   dynamics: s => { const c = s.parts.filter(p => p.kind === 'chorus').map(p => p.off.length), i = s.parts[0]; return s.blocks.length > 2 && c.length > 0 && i.kind === 'intro' && hasChorus(s) && i.off.length > Math.min(...c); },
-  power: s => s.blocks.some(b => b.inst === 'crunch' && !blockEmpty(b)),
+  power: s => s.blocks.some(b => INST[b.inst].power && !blockEmpty(b)),
 };
 const both = (s, role) => s.blocks.filter(b => b.role === role).flatMap(b => [b.a, b.b].filter(Boolean));
 const beats = (s) => both(s, 'beat');

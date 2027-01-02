@@ -1,8 +1,8 @@
 import { LANES, ROLES, ORDER, INST, SAYS, VOICES, MOODS, MOOD_ORDER, STYLES, SHAPES, TUNE_ROWS, BASS_ROWS, BASS_NAMES, chordName, keyName, tuneNote, tuneName, bassNote, isHomeRow, rowFitsChord, convertRow, tempoWord } from './theory.js';
 import { EMPTY, PARTS, MAX_BLOCKS, usesOf, arrange, plays, putIn, letGo, chosen, remove, stretch, restsIn, isPlaced, extrasIn, newSong, newBlock, blankPattern, pat, progOf, chordsOf, chordIn, putChord, setAt, hits, isNote, lasts, noteAt, lay, rub, whole, inBars, setBar, ringOn, blockEmpty, songEmpty, editable, clone, tidy, uid, isTake, isTune, wordsIn, cleanWords, SLICES, shelf, found, prefs, clipsIn, toLink, fromLink, inventName } from './song.js';
 import { homeOf, ownTake, takeAt, putTake, allTakes, fxOf, nameOf, saysOf } from './song.js';
-import { SETS, EXTRAS, LINES, CROWDS, FILLS, beatsLong } from './extras.js';
-import { beatIdea, chordIdea, rhythmIdea, bassIdea, tuneIdea, wordsIdea, extraIdea, fillIdea } from './ideas.js';
+import { SETS, EXTRAS, LINES, CROWDS, beatsLong } from './extras.js';
+import { beatIdea, chordIdea, rhythmIdea, bassIdea, tuneIdea, wordsIdea, extraIdea } from './ideas.js';
 import { beatNudge, chordNudge, bassNudge, tuneNudge, takeNudge, mapNudge, hint, DISCOVERIES, newlyTrue } from './guide.js';
 import { Engine, LOOP, songSeconds } from './engine.js';
 import { HEAD, TAIL, VOICE_RATE, resample, hearClicks, trim, outline } from './voice.js';
@@ -11,6 +11,8 @@ import { listen } from './mic.js';
 import { SHAPE, LANE_ICON, ICON, ringShape, tileArt, miniWheel, cover, picture, styleIcon, voiceIcon } from './art.js';
 import { TOPICS, BOOK, learnShelf, learnTopic } from './learn.js';
 import { el, icon, pop, calm, sheet, closeSheet, sheetOpen, confirmSheet, toast, slider, choice, paintable, hold, buzz, HOLD, menu, menuOpen, closeMenu } from './ui.js';
+import { FILLS } from './extras.js';
+import { fillIdea } from './ideas.js';
 
 const root = document.getElementById('app');
 let song = null, preview = null, part = 'a', spot = 0, view = { name: 'home' }, undo = [], live = {}, fine = false, guest = false;

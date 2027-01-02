@@ -1,7 +1,7 @@
 // The quiet teacher. It never blocks anything: it notices what you've made,
 // suggests the next small thing, and gives a name to what you just did.
-import { INST, LANES, MOODS, ORDER, isHomeRow } from './theory.js';
 import { FILLS } from './extras.js';
+import { INST, LANES, MOODS, ORDER, isHomeRow } from './theory.js';
 import { homeOf, ownTake, takeAt, allTakes, fxOf, saysOf, usesOf, hits, isNote, lasts, whole, pat, chordsOf, chordIn, progOf, EMPTY, hasChorus, blockEmpty, isTake, isTune, wordsIn } from './song.js';
 
 const n = (p, l) => hits(p[l]).length;
@@ -104,7 +104,7 @@ export function mapNudge(song) {
   if (missing === 'voice') return { say: 'Does it want a voice? Yours is the one nobody else has.', role: 'voice' };
   if (missing === 'air') return { say: 'Where does your song live? Tap the square where the rain should start.', role: 'air' };
   if (!song.named) return { say: 'That’s a whole song. It deserves a name.', name: true, done: true };
-  if (missing === 'extra') return { say: 'Want a surprise? Put a drum fill, a cheer or a cow just where you want it.', role: 'extra', done: true };
+  if (missing === 'extra') return { say: 'Want a surprise? Put a cheer, a cow or a crash just where you want it.', role: 'extra', done: true };
   return { say: 'Your song. Tap a square to change it, or use “In and out” to choose who plays where.', done: true };
 }
 

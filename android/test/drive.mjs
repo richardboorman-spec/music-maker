@@ -1,5 +1,6 @@
 // Uses the app on a pretend Android device, the way a person would, and says what's wrong.
 //   node drive.mjs full    new Android: everything, at phone and tablet sizes
+//   node drive.mjs updates fetching newer files, and getting over broken ones
 //   node drive.mjs older   Android 11, which Fire OS 8 is made from
 //   node drive.mjs oldest  Android 9, which Fire OS 7 is made from
 import { execFileSync } from 'node:child_process';
@@ -45,7 +46,7 @@ async function tap(words) {
     sh('input', 'tap', String((+m[2] + +m[4]) >> 1), String((+m[3] + +m[5]) >> 1)); return true;
   }, 40000);
 }
-const start = () => sh('am', 'start', '-W', '-n', `${APP}/.MainActivity`), stop = () => sh('am', 'force-stop', APP);
+const start = () => { const said = sh('am', 'start', '-W', '-n', `${APP}/.MainActivity`); if (!/Status: ok/.test(said)) console.log(said); }, stop = () => sh('am', 'force-stop', APP);
 const held = () => /SCREEN_BRIGHT_WAKE_LOCK.*WindowManager/.test(sh('dumpsys', 'power'));
 const install = apk => { adb('install', '-r', '-d', apk); };
 const aeroplane = on => { sh('cmd', 'connectivity', 'airplane-mode', on ? 'enable' : 'disable'); sh('svc', 'wifi', on ? 'disable' : 'enable'); sh('svc', 'data', on ? 'disable' : 'enable'); };
@@ -58,7 +59,7 @@ const loud = () => page(() => { const a = window.__ear; if (!a) return 0; const 
 const FILL = `if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = function (...k) { while (this.lastChild) this.lastChild.remove(); this.append(...k); };`;
 
 async function makeASong() {
-  step('Start a song, and hear it');
+  step('Start a song, and hear it'); check(!held(), 'the screen may sleep while nothing plays');
   await press('Make your first song'); await press('Add beat', 1); await press('Idea');
   await until('sound reaches the speaker', async () => (await loud()) > 0.01);
   check(held(), 'the screen stays on while it plays');
@@ -80,7 +81,7 @@ async function saveIt() {
   await press('Save'); await press('Save', 0, '.sheet'); await wait(600);
   sh('input', 'keyevent', 'KEYCODE_BACK'); await until('back on the shelf', () => has('New song'));
   const name = await page(() => document.querySelector('.card-name').innerText); check(name && name !== 'Untitled', `it is called ${name}`);
-  await wait(1000); check(!held(), 'the screen may sleep again');
+  await wait(1000); check(!held(), 'the screen may sleep again'); if (held()) console.log(sh("dumpsys power | grep -i 'wake_lock'; dumpsys window | grep -i 'hold\\|KEEP_SCREEN'"));
   return name;
 }
 async function soundFile(name) {
@@ -114,10 +115,14 @@ async function full() {
   check(/ChooserActivity|IntentResolver|ResolverActivity/.test(sh('dumpsys', 'activity', 'activities')), 'Android asks who to send it to'); sh('input', 'keyevent', 'KEYCODE_BACK');
 
   step('The size of a Fire HD 8'); stop(); sh('wm', 'size', '800x1280'); sh('wm', 'density', '213'); await wait(3000); start(); await connect(); await until('the shelf', () => has('New song')); await wait(1000); photo('tablet-shelf');
-  await press('New song'); await wait(800); photo('tablet-song'); await press('Add beat', 1); await press('Idea'); await wait(1500); photo('tablet-beat');
+  await press('New song'); await wait(2000); photo('tablet-song'); await press('Add beat', 1); await press('Idea'); await wait(1500); photo('tablet-beat');
   sh('settings', 'put', 'system', 'accelerometer_rotation', '0'); sh('settings', 'put', 'system', 'user_rotation', '1'); await wait(2500); photo('tablet-sideways'); check(await has('Stop'), 'turning it sideways does not interrupt');
   sh('settings', 'put', 'system', 'user_rotation', '0'); sh('wm', 'size', 'reset'); sh('wm', 'density', 'reset');
   check(!crashes.length, `nothing went wrong in the page ${crashes.join('\n')}`);
+
+}
+async function updates() {
+  step('Make a song'); install(process.env.APK); start(); await connect(); await send('Page.addScriptToEvaluateOnNewDocument', { source: EARS }); await send('Page.reload'); await until('the shelf', () => has('Make your first song')); await makeASong(); const name = await saveIt();
 
   step('Newer files'); stop(); await online();
   start(); await wait(9000); check(!/[0-9a-f]{40}/.test(inside('ls files/web 2>/dev/null')), 'it leaves older files from GitHub alone'); stop();
@@ -141,6 +146,6 @@ async function oldest() { // this test device's web viewer is from 2018, too old
   step('Keeping a file'); await page(() => { MusicMakerApp.fileStart('Test song.wav', 'audio/wav'); for (let i = 0; i < 4; i++) MusicMakerApp.filePiece(btoa('x'.repeat(196608))); MusicMakerApp.fileDone(); });
   await wait(1200); photo('save-or-send'); await tap(/^Save on this device$/); await tap(/^ALLOW$/i); await until('the file is in the Music folder', () => +sh('stat -c %s /sdcard/Music/Music\\ Maker/Test\\ song.wav').trim() === 786432);
 }
-try { await { full, older, oldest }[mode](); if (wrong.length) throw new Error(`Not right: ${wrong.join('; ')}`); console.log('\nAll good.'); process.exit(0); } catch (e) {
-  console.error(`\n${e.stack}\n${crashes.join('\n')}`); try { photo('failed'); } catch { /* no screen */ } console.error(sh('logcat -d -t 400 *:W').split('\n').filter(l => /musicmaker|MusicMaker|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exit(1);
+try { await { full, updates, older, oldest }[mode](); if (wrong.length) throw new Error(`Not right: ${wrong.join('; ')}`); console.log('\nAll good.'); process.exit(0); } catch (e) {
+  console.error(`\n${e.stack}\n${crashes.join('\n')}`); try { photo('failed'); } catch { /* no screen */ } console.error(sh('logcat -d -b crash')); console.error(sh('logcat -d -b events -t 4000').split('\n').filter(l => l.includes(APP)).slice(-15).join('\n')); console.error(sh('logcat -d -t 400 *:W').split('\n').filter(l => /musicmaker|MusicMaker|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exit(1);
 }

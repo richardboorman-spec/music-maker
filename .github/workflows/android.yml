@@ -32,6 +32,7 @@ jobs:
       matrix:
         include:
           - { mode: full, api: 34, profile: pixel_6 }
+          - { mode: updates, api: 34, profile: pixel_6 }
           - { mode: older, api: 30, profile: Nexus 7 2013 }
           - { mode: oldest, api: 28, profile: Nexus 7 2013 }
     steps:

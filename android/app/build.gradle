@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+// The page's files, straight from the top of this repository. Anything new there is picked up without a list to keep.
+def web = layout.buildDirectory.dir('web-files')
+def copyWeb = tasks.register('copyWeb', Sync) {
+    from(rootDir.parentFile) { exclude 'android/**', '.*', '.*/**', 'README.md', 'sw.js' }
+    into web.map { it.dir('web') }
+}
+tasks.named('preBuild') { dependsOn copyWeb }
+
+def git = { String... args -> providers.exec { commandLine(['git', *args]) }.standardOutput.asText.get().trim() }
+// These two are only changed by the tests. WEB_TIME says how new the files inside the app are.
+def webTime = findProperty('webTime') ?: git('log', '-1', '--format=%ct')
+def branch = findProperty('branch') ?: 'main'
+
+android {
+    namespace 'family.musicmaker.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'family.musicmaker.app' // never change this: it would become a different app, without your songs
+        minSdk 22 // Fire OS 5
+        targetSdk 35
+        versionCode 1 // add one each time the app itself (not just the page) changes
+        versionName '1.0'
+        buildConfigField 'long', 'WEB_TIME', "${webTime}L"
+        buildConfigField 'String', 'REPO', '"1519430511"' // 20013002/music-maker, by number
+        buildConfigField 'String', 'BRANCH', "\"${branch}\""
+    }
+    buildFeatures { buildConfig true }
+    sourceSets.main.assets.srcDir web
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    buildTypes { release { minifyEnabled false } } // comes out unsigned: see README.md
+    lint { abortOnError true; checkReleaseBuilds false; disable 'OldTargetApi', 'GradleDependency', 'AndroidGradlePluginVersion' }
+}

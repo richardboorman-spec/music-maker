@@ -8,6 +8,7 @@ import { Engine, LOOP, songSeconds } from './engine.js';
 import { HEAD, TAIL, VOICE_RATE, resample, hearClicks, trim, outline } from './voice.js';
 import { clips } from './clips.js';
 import { listen } from './mic.js';
+import { inApp, HOME, DOWNLOAD } from './native.js';
 import { SHAPE, LANE_ICON, ICON, ringShape, tileArt, miniWheel, cover, picture, styleIcon, voiceIcon } from './art.js';
 import { TOPICS, BOOK, learnShelf, learnTopic } from './learn.js';
 import { el, icon, pop, calm, sheet, closeSheet, sheetOpen, confirmSheet, toast, slider, choice, paintable, hold, buzz, HOLD, menu, menuOpen, closeMenu } from './ui.js';
@@ -59,8 +60,8 @@ window.addEventListener('popstate', () => { armed = false; if (view.name === 'ho
 function up() {
   if (view.name === 'editor' || view.name === 'feel') return go('studio');
   if (view.name === 'learn' && view.topic) return desk.open(null);
-  if (view.name === 'listen' && view.from === 'studio') { engine.stop(); return go('studio'); }
-  engine.stop(); save(); song = null; guest = false; undo = []; go('home');
+  if (view.name === 'listen' && view.from === 'studio') { halt(); return go('studio'); }
+  halt(); save(); song = null; guest = false; undo = []; go('home');
 }
 function render() {
   live = {};
@@ -160,6 +161,7 @@ const SCREENS = {};
 // ================================================================ home: the record shelf
 let installEvent = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
+const onFire = () => /Silk|KF[A-Z]{2,}/.test(navigator.userAgent); // these get a real app, as Silk can't always add to the home screen
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 SCREENS.home = () => {
@@ -178,7 +180,7 @@ function homeTop(side) {
   const n = found.all().filter(id => DISCOVERIES.some(d => d.id === id)).length;
   return [el('header', { cls: 'home-top' }, el('h1', {}, 'Music', el('br'), 'Maker'), el('div', { cls: 'row' },
     n > 0 && el('button', { cls: 'pill quiet', onclick: () => go('found') }, icon('star'), `${n} of ${DISCOVERIES.length} discovered`),
-    !installed() && el('button', { cls: 'pill quiet', onclick: installHelp }, icon('phone'), 'Put on home screen'))),
+    !installed() && el('button', { cls: 'pill quiet', onclick: installHelp }, icon('phone'), onFire() ? 'Get the app' : 'Put on home screen'))),
     el('div', { cls: 'sides' }, choice([['home', 'My songs', icon('blocks')], ['learn', 'Music guide', icon(BOOK)]], side, id => go(id), 'What to look at'))];
 }
 // The guide's examples are little songs of their own, played in the space previews use. Nothing here touches a saved song.
@@ -204,12 +206,13 @@ function songMenu(s) {
     item('bin', 'Throw away', () => confirmSheet(`Throw away “${s.name || 'Untitled'}”?`, 'It can’t be brought back.', 'Throw away', () => { shelf.drop(s.id); go('home'); }), 'danger')));
 }
 function installHelp() {
-  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), fire = /Silk|KF[A-Z]{2,}/.test(ua);
-  if (installEvent) { installEvent.prompt(); installEvent = null; return; }
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), fire = onFire();
+  if (installEvent && !fire) { installEvent.prompt(); installEvent = null; return; }
   const steps = ios ? ['Open this page in Safari.', 'Tap the Share button (a square with an arrow).', 'Choose “Add to Home Screen”.']
-    : fire ? ['Open the browser menu.', 'Choose “Add to Home Screen” if you see it. If not, bookmark this page.', 'It works the same either way.']
+    : fire ? ['Tap “Get the app” below.', 'When it has downloaded, tap Open. If the tablet says it isn’t allowed, go to Settings, turn on “Allow from this source”, then come back.', 'Tap Install.']
       : ['Open the browser menu (three dots).', 'Choose “Install app” or “Add to Home screen”.'];
-  sheet('Put it on your home screen', [el('ol', { cls: 'steps' }, steps.map(s => el('li', {}, s))), el('p', {}, 'After that it opens like any other app, even without internet. Songs are kept on this device, so do this before you make lots of them.')]);
+  sheet(fire ? 'Get the Fire tablet app' : 'Put it on your home screen', [el('ol', { cls: 'steps' }, steps.map(s => el('li', {}, s))), fire && el('div', { cls: 'row' }, el('a', { cls: 'pill strong big', href: DOWNLOAD }, icon('phone'), 'Get the app')),
+    el('p', {}, fire ? 'After that it works without internet and keeps itself up to date. It has its own shelf of songs: any you made in the browser stay in the browser.' : 'After that it opens like any other app, even without internet. Songs are kept on this device, so do this before you make lots of them.')]);
 }
 
 SCREENS.found = () => {
@@ -958,7 +961,7 @@ SCREENS.listen = () => {
 };
 
 function shareSheet(s) {
-  const link = `${location.origin}${location.pathname}#s=${toLink(s)}`, name = s.name || 'My song', webby = /^https?:/.test(location.protocol);
+  const link = `${inApp ? HOME : location.origin + location.pathname}#s=${toLink(s)}`, name = s.name || 'My song', webby = /^https?:/.test(location.protocol);
   const status = el('p', { cls: 'status', role: 'status' }), voiced = clipsIn([s]).size > 0;
   if (window.MM_PREVIEW) return sheet(`Share “${name}”`, el('p', {}, 'Sharing, and saving a song as a sound file, switch on once Music Maker is at its own web address.'));
   const sendLink = async () => {

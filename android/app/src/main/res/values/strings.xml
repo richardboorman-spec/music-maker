@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Music Maker</string>
+    <string name="save">Save on this device</string>
+    <string name="send">Send to someone</string>
+    <string name="saved">Saved in Music, in the Music Maker folder.</string>
+    <string name="not_saved">That didn’t save. Check there’s some space left, and that Music Maker is allowed to save files.</string>
+    <string name="nothing_to_send_with">There’s no app here to send it with.</string>
+    <string name="too_old">This device’s software is too old for Music Maker.\n\nLook for a system update in Settings, then open Music Maker again.</string>
+</resources>

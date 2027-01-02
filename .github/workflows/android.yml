@@ -27,6 +27,7 @@ jobs:
   try:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 12 # a pretend device sometimes never wakes up: run that one again
     strategy:
       fail-fast: false
       matrix:

@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 const mode = process.argv[2], OUT = process.env.OUT || 'out', APP = 'family.musicmaker.app', PORT = 9333;
 mkdirSync(OUT, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28 }), sh = (...a) => { try { return adb('shell', ...a).toString(); } catch (e) { return String(e.stdout || ''); } };
+const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28, timeout: 90000 }), sh = (...a) => { try { return adb('shell', ...a).toString(); } catch (e) { return String(e.stdout || ''); } };
 const inside = cmd => sh(`run-as ${APP} sh -c '${cmd}'`);
 const step = s => console.log(`\n# ${s}`);
 const wrong = []; // things worth finishing the rest of the run for

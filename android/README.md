@@ -14,8 +14,8 @@ It's the same page as the website, carried inside the app, with a small wrapper 
 Only changes in this folder need a new download. A newer page can run in an older app, so keep everything in `Bridge.java` working.
 
 1. Add one to `versionCode` in `app/build.gradle`, and change `versionName`.
-2. Push. The **Android app** workflow builds it and uses it on pretend devices running Android 14, 11 and 9 (`test/drive.mjs`), then leaves the unsigned app and some photos in a draft release called `app-build`.
-3. Once it's merged, run `android/release.sh <signing key folder> "What's new"`. It signs that build and publishes it, and the download link then gives out the new one.
+2. Push. The **Android app** workflow builds it and uses it on pretend devices running Android 14, 11 and 9 (`test/drive.mjs`). The unsigned app is in that run's `apks` download, and photos of each screen are beside it.
+3. Once it passes, run `android/sign.sh app-release-unsigned.apk <signing key folder>` and commit the new `MusicMaker.apk`. When that's merged, the website's **Get the app** button gives out the new one.
 
 Never change the app's id (`family.musicmaker.app`), the signing key, or the address in `MainActivity.java`. Each of them would cut people off from their songs.
 

@@ -5,7 +5,7 @@ const app = window.MusicMakerApp;
 export const inApp = !!app;
 // Where the website and the app's download live. If either moves, this is the only place to change in the code.
 export const HOME = 'https://20013002.github.io/music-maker/';
-export const DOWNLOAD = 'https://github.com/20013002/music-maker/releases/latest/download/MusicMaker.apk';
+export const DOWNLOAD = HOME + 'android/MusicMaker.apk';
 
 if (app) {
   const give = (name, value) => Object.defineProperty(navigator, name, { value, configurable: true });

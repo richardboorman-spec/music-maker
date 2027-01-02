@@ -60,18 +60,3 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'photos-${{ matrix.mode }}', path: out }
-  # The unsigned app and the photos wait in a draft release, which only the repository's owner can see. android/release.sh takes it from there.
-  hand-over:
-    needs: [build, try]
-    if: always() && needs.build.result == 'success'
-    runs-on: ubuntu-latest
-    permissions: { contents: write }
-    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { path: all }
-      - run: |
-          cp all/apks/app-release-unsigned.apk . && (cd all && zip -qr ../photos.zip photos-*) || true
-          gh release view app-build >/dev/null 2>&1 || gh release create app-build --draft --title 'Latest app build (not for installing)' --notes 'Made by the Android app workflow. Unsigned.'
-          gh release edit app-build --draft --notes "Made by the Android app workflow from $GITHUB_SHA. Tests: ${{ needs.try.result }}. Unsigned."
-          gh release upload app-build app-release-unsigned.apk $(ls photos.zip 2>/dev/null) --clobber

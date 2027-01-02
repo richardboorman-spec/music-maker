@@ -12,7 +12,7 @@ Do this before making lots of songs: on iPhone and iPad the home screen version 
 
 - **iPhone or iPad:** open the address in Safari, tap Share, then Add to Home Screen.
 - **Android:** open the address in Chrome, open the menu, then Install app or Add to Home screen.
-- **Fire tablet:** open the address in Silk, open the menu and choose Add to Home Screen if it's offered. If it isn't, bookmark the page. It works the same either way. On a child's profile, the address may need allowing first in the Amazon Parent Dashboard's web browser settings.
+- **Fire tablet:** there's an app. On a grown-up's profile, open the address in Silk, tap **Get the app** and follow the three steps. It works without internet straight away and keeps itself up to date. It has its own shelf of songs, separate from the browser's. To put it on a child's profile, open that profile's settings in the Amazon Kids app and look for Music Maker under Manage Content. More about the app is in [`android/README.md`](android/README.md).
 
 After the first visit it works without internet, singing included.
 
@@ -90,7 +90,9 @@ There is nothing to build: these files are the app.
 | `js/extras.js` | The list of extras. Their sounds are in `sounds`, and `sounds/CREDITS.md` says where each one came from |
 | `js/art.js` | Tiles, covers and icons |
 | `js/app.js`, `js/ui.js` | The screens |
-| `sw.js` | Makes it work offline |
+| `js/native.js` | The page's side of the Android app, and the addresses of the website and the download |
+| `sw.js` | Makes the website work offline |
+| `android` | The Android app around these files |
 
 If you add a new file, add it to the list in `sw.js` as well.
 

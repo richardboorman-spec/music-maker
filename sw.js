@@ -1,7 +1,7 @@
 // Makes the app work without internet. Fresh files when there's a connection, saved ones when there isn't.
-const CACHE = 'musicmaker-v7';
+const CACHE = 'musicmaker-v8';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'fonts/gabarito.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  ...['app', 'ui', 'art', 'clips', 'engine', 'extras', 'guide', 'ideas', 'learn', 'mic', 'mic-worklet', 'render', 'song', 'synth', 'synth-worker', 'theory', 'voice'].map(f => `js/${f}.js`),
+  ...['app', 'ui', 'art', 'clips', 'engine', 'extras', 'guide', 'ideas', 'learn', 'mic', 'mic-worklet', 'native', 'render', 'song', 'synth', 'synth-worker', 'theory', 'voice'].map(f => `js/${f}.js`),
   ...`cheer clap laugh evil sip sneeze snore burp dog cat rooster cow pig crow cork can pour smash knock creak bell alarm
     horn siren till flush splash thunder bang badum roll airhorn scratch rewind tada womp boing whistle laser sparkle
     whoosh row gently merrily life row2 row3 merrily2 merrily3 dona run`.split(/\s+/).map(f => `sounds/${f}.mp3`)];

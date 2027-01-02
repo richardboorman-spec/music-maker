@@ -18,12 +18,12 @@ jobs:
       - name: Build
         working-directory: android
         run: |
-          mkdir -p ../out
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT" # not in the repository's folder, or it would end up inside the app
           # An app that thinks its files are old, for trying out updates.
-          gradle -q assembleDebug -PwebTime=1000000000 -Pbranch="$GITHUB_REF_NAME" && cp app/build/outputs/apk/debug/app-debug.apk ../out/old.apk
-          gradle lintRelease assembleDebug assembleRelease && cp app/build/outputs/apk/debug/app-debug.apk ../out/debug.apk && cp app/build/outputs/apk/release/app-release-unsigned.apk ../out/
+          gradle -q assembleDebug -PwebTime=1000000000 -Pbranch="$GITHUB_REF_NAME" && cp app/build/outputs/apk/debug/app-debug.apk "$OUT/old.apk"
+          gradle lintRelease assembleDebug assembleRelease && cp app/build/outputs/apk/debug/app-debug.apk "$OUT/debug.apk" && cp app/build/outputs/apk/release/app-release-unsigned.apk "$OUT/"
       - uses: actions/upload-artifact@v4
-        with: { name: apks, path: out }
+        with: { name: apks, path: '${{ runner.temp }}/out' }
   try:
     needs: build
     runs-on: ubuntu-latest

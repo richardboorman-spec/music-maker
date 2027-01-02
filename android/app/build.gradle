@@ -1,6 +1,7 @@
 plugins { id 'com.android.application' }
 
-// The page's files, straight from the top of this repository. Anything new there is picked up without a list to keep.
+// The page's files, straight from the top of this repository. Anything new there is picked up without a list to keep,
+// so build output belongs anywhere but there.
 def web = layout.buildDirectory.dir('web-files')
 def copyWeb = tasks.register('copyWeb', Sync) {
     from(rootDir.parentFile) { exclude 'android/**', '.*', '.*/**', 'README.md', 'sw.js' }

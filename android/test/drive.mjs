@@ -141,6 +141,7 @@ async function updates() {
 }
 async function older() {
   step('Start'); install(process.env.APK); start(); await connect(); await send('Page.addScriptToEvaluateOnNewDocument', { source: FILL + EARS }); await send('Page.reload'); await until('the shelf', () => has('Make your first song'));
+  crashes.length = 0; // the very first page opened before the gap was filled, so it's bound to have complained
   await makeASong(); await sing(); await soundFile(await saveIt()); check(!crashes.length, `nothing went wrong in the page ${crashes.join('\n')}`);
 }
 async function oldest() { // this test device's web viewer is from 2018, too old for the page itself, so this only tries the app around it

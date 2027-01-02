@@ -2,7 +2,7 @@
 
 Build your own songs, one sound at a time. Works on Fire tablets, Android phones and tablets, iPhones, iPads and computers.
 
-**Address:** <https://richardboorman-spec.github.io/music-maker/>
+**Address:** <https://20013002.github.io/music-maker/>
 
 No accounts, no adverts, no tracking. Songs are kept on the device they were made on, and so are recordings of your voice. A voice only leaves the device if you make a sound file of a song and send it to someone.
 

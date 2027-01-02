@@ -20,7 +20,7 @@ const photo = name => writeFileSync(`${OUT}/${mode}-${name}.png`, adb('exec-out'
 let ws, n = 0; const waiting = new Map(), crashes = [];
 async function connect() {
   if (ws) ws.close();
-  const pid = await until('the app is running', () => sh('pidof', APP).trim());
+  const pid = await until('the app is running', () => sh('pidof', APP).trim() || reopen());
   adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
   const page = await until('the page is there', async () => (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(p => p.type === 'page'));
   ws = new WebSocket(page.webSocketDebuggerUrl.replace(/\/\/[^/]*/, `//127.0.0.1:${PORT}`));
@@ -47,6 +47,8 @@ async function tap(words) {
   }, 40000);
 }
 const start = () => { const said = sh('am', 'start', '-W', '-n', `${APP}/.MainActivity`); if (!/Status: ok/.test(said)) console.log(said); }, stop = () => sh('am', 'force-stop', APP);
+// Once it's online, the test device updates its own Google services, and Android shuts any app that was using them. Open it again.
+const reopen = () => { if (!sh('pidof', APP).trim()) { console.log('      (Android had shut the app, so opening it again)'); start(); } return ''; };
 // Looking inside the page keeps the screen on by itself, so look away first, and give a slow device a moment to notice.
 async function screenHeld(want) {
   const on = () => /SCREEN_BRIGHT_WAKE_LOCK.*WindowManager/.test(sh('dumpsys', 'power')); ws.close(); await wait(3000);
@@ -139,7 +141,7 @@ async function updates() {
   stop(); aeroplane(true); inside(`echo "document.documentElement.dataset.fetched = 1;" >> files/web/${sha}/js/native.js`); start(); await connect();
   await until('it uses them next time, with no internet', () => page(() => document.documentElement.dataset.fetched === '1')); check(await has(name), 'the song is still there');
   step('Newer files that turn out to be broken'); stop(); inside(`echo "throw 1" > files/web/${sha}/js/app.js`); start();
-  await until('it goes back to the ones it came with', () => !inside('ls files/web 2>/dev/null').includes(sha), 40000); await connect(); await until('and the song is still there', () => has(name)); stop();
+  await until('it goes back to the ones it came with', () => { reopen(); return !inside('ls files/web 2>/dev/null').includes(sha); }, 60000); await connect(); await until('and the song is still there', () => has(name)); stop();
 }
 async function older() {
   step('Start'); install(process.env.APK); start(); await connect(); await send('Page.addScriptToEvaluateOnNewDocument', { source: FILL + EARS }); await send('Page.reload'); await until('the shelf', () => has('Make your first song'));

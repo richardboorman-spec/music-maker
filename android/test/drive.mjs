@@ -40,11 +40,15 @@ const has = text => page(t => document.body.innerText.includes(t) || !!document.
 
 // ---- Android's own windows
 async function tap(words) {
+  let said = '', seen = [];
+  const press = m => sh('input', 'tap', String((+m[2] + +m[4]) >> 1), String((+m[3] + +m[5]) >> 1));
   await until(`tapped “${words}”`, () => {
-    sh('uiautomator dump /sdcard/w.xml'); const x = sh('cat /sdcard/w.xml');
-    const m = [...x.matchAll(/<node [^>]*?text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].find(m => words.test(m[1])); if (!m) return false;
-    sh('input', 'tap', String((+m[2] + +m[4]) >> 1), String((+m[3] + +m[5]) >> 1)); return true;
-  }, 40000);
+    sh('rm -f /sdcard/w.xml'); said = sh('uiautomator dump /sdcard/w.xml 2>&1').trim();
+    seen = [...sh('cat /sdcard/w.xml').matchAll(/<node [^>]*?text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)];
+    // A slow test device sometimes puts its own "isn't responding" box in the way. Its Wait button clears it.
+    const stuck = seen.some(m => /responding/.test(m[1])) && seen.find(m => m[1] === 'Wait'); if (stuck) { console.log(`      (${seen.find(m => /responding/.test(m[1]))[1]})`); press(stuck); return false; }
+    const m = seen.find(m => words.test(m[1])); if (m) press(m); return !!m;
+  }, 60000).catch(e => { throw new Error(`${e.message}. The device said “${said}” and showed: ${seen.map(m => m[1]).filter(Boolean).join(' | ')}`); });
 }
 const start = () => { const said = sh('am', 'start', '-W', '-n', `${APP}/.MainActivity`); if (!/Status: ok/.test(said)) console.log(said); }, stop = () => sh('am', 'force-stop', APP);
 // Once it's online, the test device updates its own Google services, and Android shuts any app that was using them. Open it again.
@@ -157,5 +161,5 @@ async function oldest() { // this test device's web viewer is from 2018, too old
   await wait(1200); photo('save-or-send'); await tap(/^Save on this device$/); await tap(/^ALLOW$/i); await until('the file is in the Music folder', () => +sh('stat -c %s /sdcard/Music/Music\\ Maker/Test\\ song.wav').trim() === 786432);
 }
 try { await { full, updates, older, oldest }[mode](); if (wrong.length) throw new Error(`Not right: ${wrong.join('; ')}`); console.log('\nAll good.'); process.exit(0); } catch (e) {
-  console.error(`\n${e.stack}\n${crashes.join('\n')}`); try { photo('failed'); } catch { /* no screen */ } console.error(sh('logcat -d -s MusicMaker:I')); console.error(sh('logcat -d -b crash')); console.error(sh('logcat -d -b events -t 4000').split('\n').filter(l => l.includes(APP)).slice(-15).join('\n')); console.error(sh('logcat -d -t 400 *:W').split('\n').filter(l => /musicmaker|MusicMaker|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exit(1);
+  console.error(`\n${e.stack}\n${crashes.join('\n')}`); try { photo('failed'); console.error(`A small photo, as base64: ${execFileSync('convert', [`${OUT}/${mode}-failed.png`, '-resize', '300x', '-quality', '50', 'jpg:-']).toString('base64')}`); } catch { /* no screen, or nothing to shrink it with */ } console.error(sh('logcat -d -s MusicMaker:I')); console.error(sh('logcat -d -b crash')); console.error(sh('logcat -d -b events -t 4000').split('\n').filter(l => l.includes(APP)).slice(-15).join('\n')); console.error(sh('logcat -d -t 400 *:W').split('\n').filter(l => /musicmaker|MusicMaker|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exit(1);
 }

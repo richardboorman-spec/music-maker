@@ -132,7 +132,9 @@ async function updates() {
   step('Newer files'); stop(); await online();
   start(); await wait(9000); check(!/[0-9a-f]{40}/.test(inside('ls files/web 2>/dev/null')), 'it leaves older files from GitHub alone'); stop();
   install(process.env.OLD_APK); inside('rm -f shared_prefs/files.xml'); start();
-  const sha = await until('a pretend old app fetches the newer ones', () => (/[0-9a-f]{40}/.exec(inside('ls files/web 2>/dev/null')) || [])[0], 60000);
+  // It asks once each time it's opened, and the device's network or GitHub may not be ready the first time.
+  let sha, opened = 1; for (const end = Date.now() + 150000; !sha && Date.now() < end; await wait(1000)) { sha = (/[0-9a-f]{40}/.exec(inside('ls files/web 2>/dev/null')) || [])[0]; if (!sha && Date.now() > end - 150000 + opened * 25000) { opened++; stop(); start(); } }
+  console.log(sh('logcat -d -s MusicMaker:I').trim()); if (!sha) throw new Error('Never happened: a pretend old app fetches the newer ones'); console.log(`  ok  a pretend old app fetches the newer ones (opened ${opened} times)`);
   await until('and notes them down', () => inside('cat shared_prefs/files.xml').includes(sha));
   stop(); aeroplane(true); inside(`echo "document.documentElement.dataset.fetched = 1;" >> files/web/${sha}/js/native.js`); start(); await connect();
   await until('it uses them next time, with no internet', () => page(() => document.documentElement.dataset.fetched === '1')); check(await has(name), 'the song is still there');
@@ -153,5 +155,5 @@ async function oldest() { // this test device's web viewer is from 2018, too old
   await wait(1200); photo('save-or-send'); await tap(/^Save on this device$/); await tap(/^ALLOW$/i); await until('the file is in the Music folder', () => +sh('stat -c %s /sdcard/Music/Music\\ Maker/Test\\ song.wav').trim() === 786432);
 }
 try { await { full, updates, older, oldest }[mode](); if (wrong.length) throw new Error(`Not right: ${wrong.join('; ')}`); console.log('\nAll good.'); process.exit(0); } catch (e) {
-  console.error(`\n${e.stack}\n${crashes.join('\n')}`); try { photo('failed'); } catch { /* no screen */ } console.error(sh('logcat -d -b crash')); console.error(sh('logcat -d -b events -t 4000').split('\n').filter(l => l.includes(APP)).slice(-15).join('\n')); console.error(sh('logcat -d -t 400 *:W').split('\n').filter(l => /musicmaker|MusicMaker|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exit(1);
+  console.error(`\n${e.stack}\n${crashes.join('\n')}`); try { photo('failed'); } catch { /* no screen */ } console.error(sh('logcat -d -s MusicMaker:I')); console.error(sh('logcat -d -b crash')); console.error(sh('logcat -d -b events -t 4000').split('\n').filter(l => l.includes(APP)).slice(-15).join('\n')); console.error(sh('logcat -d -t 400 *:W').split('\n').filter(l => /musicmaker|MusicMaker|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exit(1);
 }

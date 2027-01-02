@@ -1,4 +1,4 @@
-// Uses the app on a pretend Android device, the way a person would, and stops at the first thing that's wrong.
+// Uses the app on a pretend Android device, the way a person would, and says what's wrong.
 //   node drive.mjs full    new Android: everything, at phone and tablet sizes
 //   node drive.mjs older   Android 11, which Fire OS 8 is made from
 //   node drive.mjs oldest  Android 9, which Fire OS 7 is made from
@@ -10,7 +10,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 28 }), sh = (...a) => { try { return adb('shell', ...a).toString(); } catch (e) { return String(e.stdout || ''); } };
 const inside = cmd => sh(`run-as ${APP} sh -c '${cmd}'`);
 const step = s => console.log(`\n# ${s}`);
-function check(ok, what) { if (!ok) throw new Error(`Not right: ${what}`); console.log(`  ok  ${what}`); }
+const wrong = []; // things worth finishing the rest of the run for
+function check(ok, what) { if (!ok) wrong.push(what); console.log(`  ${ok ? 'ok ' : 'NOT RIGHT:'} ${what}`); }
 async function until(what, f, ms = 20000) { const end = Date.now() + ms; for (;;) { let v; try { v = await f(); } catch { /* not yet */ } if (v) { console.log(`  ok  ${what}`); return v; } if (Date.now() > end) throw new Error(`Never happened: ${what}`); await wait(400); } }
 const photo = name => writeFileSync(`${OUT}/${mode}-${name}.png`, adb('exec-out', 'screencap', '-p'));
 
@@ -45,6 +46,7 @@ async function tap(words) {
   }, 40000);
 }
 const start = () => sh('am', 'start', '-W', '-n', `${APP}/.MainActivity`), stop = () => sh('am', 'force-stop', APP);
+const held = () => /SCREEN_BRIGHT_WAKE_LOCK.*WindowManager/.test(sh('dumpsys', 'power'));
 const install = apk => { adb('install', '-r', '-d', apk); };
 const aeroplane = on => { sh('cmd', 'connectivity', 'airplane-mode', on ? 'enable' : 'disable'); sh('svc', 'wifi', on ? 'disable' : 'enable'); sh('svc', 'data', on ? 'disable' : 'enable'); };
 const online = async () => { aeroplane(false); await until('the device is online', () => / 0% packet loss|1 received/.test(sh('ping -c 1 -W 2 8.8.8.8')) || sh('dumpsys connectivity').includes('VALIDATED'), 60000); };
@@ -59,7 +61,7 @@ async function makeASong() {
   step('Start a song, and hear it');
   await press('Make your first song'); await press('Add beat', 1); await press('Idea');
   await until('sound reaches the speaker', async () => (await loud()) > 0.01);
-  check(/KEEP_SCREEN_ON/.test(sh('dumpsys', 'window', 'windows')), 'the screen stays on while it plays');
+  check(held(), 'the screen stays on while it plays');
   await wait(1200); photo('beat');
   await press('Done');
 }
@@ -78,7 +80,7 @@ async function saveIt() {
   await press('Save'); await press('Save', 0, '.sheet'); await wait(600);
   sh('input', 'keyevent', 'KEYCODE_BACK'); await until('back on the shelf', () => has('New song'));
   const name = await page(() => document.querySelector('.card-name').innerText); check(name && name !== 'Untitled', `it is called ${name}`);
-  await until('the screen may sleep again', () => !/KEEP_SCREEN_ON/.test(sh(`dumpsys window windows | grep -A30 ${APP}`)));
+  await wait(1000); check(!held(), 'the screen may sleep again');
   return name;
 }
 async function soundFile(name) {
@@ -139,6 +141,6 @@ async function oldest() { // this test device's web viewer is from 2018, too old
   step('Keeping a file'); await page(() => { MusicMakerApp.fileStart('Test song.wav', 'audio/wav'); for (let i = 0; i < 4; i++) MusicMakerApp.filePiece(btoa('x'.repeat(196608))); MusicMakerApp.fileDone(); });
   await wait(1200); photo('save-or-send'); await tap(/^Save on this device$/); await tap(/^ALLOW$/i); await until('the file is in the Music folder', () => +sh('stat -c %s /sdcard/Music/Music\\ Maker/Test\\ song.wav').trim() === 786432);
 }
-try { await { full, older, oldest }[mode](); console.log('\nAll good.'); process.exit(0); } catch (e) {
+try { await { full, older, oldest }[mode](); if (wrong.length) throw new Error(`Not right: ${wrong.join('; ')}`); console.log('\nAll good.'); process.exit(0); } catch (e) {
   console.error(`\n${e.stack}\n${crashes.join('\n')}`); try { photo('failed'); } catch { /* no screen */ } console.error(sh('logcat -d -t 400 *:W').split('\n').filter(l => /musicmaker|MusicMaker|chromium|AndroidRuntime/i.test(l)).slice(-60).join('\n')); process.exit(1);
 }

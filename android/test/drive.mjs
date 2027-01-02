@@ -47,8 +47,12 @@ async function tap(words) {
   }, 40000);
 }
 const start = () => { const said = sh('am', 'start', '-W', '-n', `${APP}/.MainActivity`); if (!/Status: ok/.test(said)) console.log(said); }, stop = () => sh('am', 'force-stop', APP);
-// Looking inside the page keeps the screen on by itself, so look away first.
-async function held() { ws.close(); await wait(1200); const on = /SCREEN_BRIGHT_WAKE_LOCK.*WindowManager/.test(sh('dumpsys', 'power')); await connect(); return on; }
+// Looking inside the page keeps the screen on by itself, so look away first, and give a slow device a moment to notice.
+async function screenHeld(want) {
+  const on = () => /SCREEN_BRIGHT_WAKE_LOCK.*WindowManager/.test(sh('dumpsys', 'power')); ws.close(); await wait(3000);
+  for (let i = 0; i < 12 && on() !== want; i++) await wait(500);
+  const right = on() === want; await connect(); return right;
+}
 const install = apk => { adb('install', '-r', '-d', apk); };
 const aeroplane = on => { sh('cmd', 'connectivity', 'airplane-mode', on ? 'enable' : 'disable'); sh('svc', 'wifi', on ? 'disable' : 'enable'); sh('svc', 'data', on ? 'disable' : 'enable'); };
 const online = async () => { aeroplane(false); await until('the device is online', () => / 0% packet loss|1 received/.test(sh('ping -c 1 -W 2 8.8.8.8')) || sh('dumpsys connectivity').includes('VALIDATED'), 60000); };
@@ -60,10 +64,10 @@ const loud = () => page(() => { const a = window.__ear; if (!a) return 0; const 
 const FILL = `if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = function (...k) { while (this.lastChild) this.lastChild.remove(); this.append(...k); };`;
 
 async function makeASong() {
-  step('Start a song, and hear it'); check(!(await held()), 'the screen may sleep while nothing plays');
+  step('Start a song, and hear it'); check(await screenHeld(false), 'the screen may sleep while nothing plays');
   await press('Make your first song'); await press('Add beat', 1); await press('Idea');
   await until('sound reaches the speaker', async () => (await loud()) > 0.01);
-  check(await held(), 'the screen stays on while it plays');
+  check(await screenHeld(true), 'the screen stays on while it plays');
   await wait(1200); photo('beat');
   await press('Done');
 }
@@ -82,7 +86,7 @@ async function saveIt() {
   await press('Save'); await press('Save', 0, '.sheet'); await wait(600);
   sh('input', 'keyevent', 'KEYCODE_BACK'); await until('back on the shelf', () => has('New song'));
   const name = await page(() => document.querySelector('.card-name').innerText); check(name && name !== 'Untitled', `it is called ${name}`);
-  check(!(await held()), 'the screen may sleep again');
+  check(await screenHeld(false), 'the screen may sleep again');
   return name;
 }
 async function soundFile(name) {
